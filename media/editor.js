@@ -14,7 +14,7 @@ function showError(message) {
 function editorHeader() {
   const { project, bug } = data;
   return el('header', 'row muted', icon('grid'), el('span', 'cut grow', project.name),
-    bug && copyId(bug.id, () => post('copy')),
+    bug && copyId(bug.shortId, () => post('copy')),
     bug && tool('open', '在 TAPD 中打开', () => post('open')));
 }
 

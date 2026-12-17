@@ -1,12 +1,12 @@
 'use strict';
 
 const vscode = require('vscode');
-const { transitions, buildForm, changesFor, bugSummary } = require('./model');
+const { transitions, buildForm, changesFor, bugSummary, shortBugId } = require('./model');
 const { previewImage, openImageUrl, uploadPastedImages } = require('./images');
 
 function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
   const panel = vscode.window.createWebviewPanel(
-    'tapdBugs.bug', id ? '缺陷 #' + id.slice(-6) : '新建缺陷 · ' + project.name,
+    'tapdBugs.bug', id ? '缺陷 #' + shortBugId(id) : '新建缺陷 · ' + project.name,
     vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }
   );
   const web = panel.webview;
@@ -77,11 +77,11 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     onSaved();
     if (!closed) panel.dispose();
     if (id) {
-      vscode.window.setStatusBarMessage('$(check) 已更新缺陷 #' + updated.id, 3500);
+      vscode.window.setStatusBarMessage('$(check) 已更新缺陷 #' + shortBugId(updated.id), 3500);
       return;
     }
     const action = await vscode.window.showInformationMessage(
-      `已创建缺陷 #${updated.id}`, '复制 ID');
+      `已创建缺陷 #${shortBugId(updated.id)}`, '复制 ID');
     if (action) await copy(updated.id);
   }
 

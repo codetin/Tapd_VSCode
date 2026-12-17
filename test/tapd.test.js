@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Tapd, parseResponse } = require('../src/tapd');
-const { bugSummary, buildForm, transitions, changesFor } = require('../src/model');
+const { bugSummary, buildForm, transitions, changesFor, shortBugId } = require('../src/model');
 
 const id = '1010158231500628817';
 const bug = { id, status: 'new', current_owner: '张三;', reporter: '李四', title: '登录异常', priority: 'high',
@@ -28,6 +28,26 @@ test('long bug IDs survive both string and numeric JSON or fail explicitly on ol
   assert.equal(parseResponse(JSON.stringify(bug)).id, id);
   if (Number(process.versions.node.split('.')[0]) >= 22) assert.equal(parseResponse(`{"id":${id}}`).id, id);
   assert.equal(bugSummary(bug).id, id);
+});
+
+test('display only the unpadded work item number without truncating longer short IDs', () => {
+  assert.equal(shortBugId('1148464494001000935'), '1000935');
+  assert.equal(shortBugId('1148464494001000963'), '1000963');
+  assert.equal(shortBugId('1148464494000000007'), '7');
+  assert.equal(shortBugId('1148464494012345678'), '12345678');
+  assert.equal(shortBugId('1010158231500628817'), '500628817');
+  assert.equal(shortBugId('1000963'), '1000963');
+  assert.equal(shortBugId('123456789012'), '123456789012');
+});
+
+test('the displayed bug number is independent of the full ID used for edits and transitions', () => {
+  const full = '1148464494001000935';
+  const record = { ...bug, id: full };
+  const summary = bugSummary(record);
+  assert.equal(summary.shortId, '1000935');
+  assert.equal(summary.id, full);
+  assert.equal(changesFor({ ...model, bug: record, mode: 'edit' }, null, { title: '改名' }).id, full);
+  assert.equal(changesFor({ ...model, bug: record, mode: 'flow' }, 'custom_1', { remarks: 'ok' }).id, full);
 });
 
 test('personal bearer login, company and project scope; organization entries excluded', async () => {

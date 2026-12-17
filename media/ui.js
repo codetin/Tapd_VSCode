@@ -52,7 +52,7 @@ function tool(glyph, label, action) {
 
 function copyId(id, action) {
   const node = button(id, action, 'id', 'copy');
-  node.title = '复制完整缺陷 ID';
+  node.title = '复制缺陷 ID';
   return node;
 }
 

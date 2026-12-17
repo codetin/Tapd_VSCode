@@ -45,7 +45,7 @@ function bugRow(bug) {
   const priority = el('span', 'row cut priority', icon('flag'), bug.priority || bug.severity || '—');
   priority.dataset.priority = String(bug.priority || '').replace(/\s+/g, '').toLowerCase();
   priority.title = '优先级 ' + (bug.priority || '—') + ' · 严重程度 ' + (bug.severity || '—');
-  return el('article', 'bug', el('div', 'row', copyId(bug.id, () => run('copy')),
+  return el('article', 'bug', el('div', 'row', copyId(bug.shortId, () => run('copy')),
     el('span', 'grow'), actions), title, el('div', 'row meta muted', badge, owner, priority));
 }
 

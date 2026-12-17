@@ -54,9 +54,16 @@ function priorityName(bug, fields) {
   return bug.priority_label || fields?.priority?.options?.[bug.priority] || priority[bug.priority] || bug.priority || '';
 }
 
+// TAPD long IDs contain a two-digit prefix, the workspace ID and a zero-padded
+// nine-digit work item number. Keep the original string for all API requests.
+function shortBugId(id) {
+  const value = String(id);
+  return /^\d{19}$/.test(value) ? value.slice(-9).replace(/^0+(?=\d)/, '') : value;
+}
+
 function bugSummary(bug, fields) {
   return {
-    id: bug.id, title: bug.title || '未命名缺陷', status: bug.status,
+    id: bug.id, shortId: shortBugId(bug.id), title: bug.title || '未命名缺陷', status: bug.status,
     owner: bug.current_owner || '', priority: priorityName(bug, fields),
     severity: fields?.severity?.options?.[bug.severity] || severity[bug.severity] || bug.severity,
     modified: bug.modified, reporter: bug.reporter, module: bug.module
@@ -139,4 +146,4 @@ function changesFor(model, target, values) {
   return { ...changes, current_user: nick, id: bug.id };
 }
 
-module.exports = { transitions, buildForm, changesFor, bugSummary };
+module.exports = { transitions, buildForm, changesFor, bugSummary, shortBugId };

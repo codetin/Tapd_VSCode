@@ -3,7 +3,7 @@
 const vscode = require('vscode');
 const { randomBytes } = require('node:crypto');
 const { Tapd, TapdError, TOKEN_URL } = require('./tapd');
-const { bugSummary } = require('./model');
+const { bugSummary, shortBugId } = require('./model');
 const { openEditor } = require('./editor');
 
 const SECRET = 'tapdBugs.account';
@@ -32,8 +32,9 @@ function render(root, webview, name) {
 }
 
 async function copy(id) {
-  await env.clipboard.writeText(id);
-  window.setStatusBarMessage('$(check) 已复制缺陷 ID ' + id, 2800);
+  const shortId = shortBugId(id);
+  await env.clipboard.writeText(shortId);
+  window.setStatusBarMessage('$(check) 已复制缺陷 ID ' + shortId, 2800);
 }
 
 class Explorer {
