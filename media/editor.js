@@ -19,6 +19,7 @@ function editorHeader() {
 }
 
 function description(source) {
+  resetImages();
   const content = el('div', 'description');
   if (!source) {
     content.append(el('span', 'muted', '暂无描述'));
@@ -27,12 +28,13 @@ function description(source) {
   // Parse into inert template content. Rebuild only formatting, without attributes or URLs.
   const template = document.createElement('template');
   template.innerHTML = source;
+  let index = 0;
   const allowed = new Set('p div span ul ol li pre code b i strong em br hr blockquote h1 h2 h3 h4 table tr td th tbody thead s u'.split(' '));
   function walk(parent, output) {
     for (const node of parent.childNodes) {
       const tag = node.localName;
       if (node.nodeType === Node.TEXT_NODE) output.append(node.textContent);
-      else if (tag === 'img') output.append(el('span', 'muted', '[图片请在 TAPD 中查看]'));
+      else if (tag === 'img') output.append(inlineImage(node, ++index));
       else if (allowed.has(tag)) {
         const child = el(tag);
         walk(node, child);
@@ -96,6 +98,10 @@ function inputFor(field) {
       control.hidden = !preview.hidden;
       toggle.textContent = preview.hidden ? '预览' : '编辑原文';
       if (!preview.hidden) preview.replaceChildren(description(control.value));
+      else {
+        resetImages();
+        preview.replaceChildren();
+      }
     }, 'link tiny');
     labelEl.append(toggle);
     wrapper.append(preview);
@@ -104,6 +110,7 @@ function inputFor(field) {
 }
 
 function edit(mode, index = 0, prior = {}) {
+  resetImages();
   const { bug, nick, names, warnings } = data;
   const flow = mode === 'flow', accepting = mode === 'accept';
   const spec = flow ? data.flows[index] : accepting ? data.accept : data.edit;

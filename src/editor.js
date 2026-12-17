@@ -2,6 +2,7 @@
 
 const vscode = require('vscode');
 const { transitions, buildForm, changesFor, bugSummary } = require('./model');
+const { previewImage, openImageUrl } = require('./images');
 
 function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
   const panel = vscode.window.createWebviewPanel(
@@ -9,8 +10,9 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }
   );
   const web = panel.webview;
+  const images = new AbortController();
   let closed = false, busy = false, model;
-  panel.onDidDispose(() => { closed = true; });
+  panel.onDidDispose(() => { closed = true; images.abort(); });
   const send = message => { if (!closed) web.postMessage(message); };
 
   async function load() {
@@ -70,7 +72,24 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   }
 
   web.onDidReceiveMessage(async message => {
-    if (closed || busy) return;
+    if (closed) return;
+    if (message.type === 'image' && model) {
+      const result = await previewImage(api, project.id, message.src, images.signal);
+      send({ type: 'image', key: message.key, ...result });
+      return;
+    }
+    if (message.type === 'openImage' && model) {
+      try {
+        const url = await openImageUrl(api, project.id, message.src, images.signal);
+        if (!closed && !await vscode.env.openExternal(vscode.Uri.parse(url.href))) {
+          throw new Error('打开失败');
+        }
+      } catch {
+        if (!closed) vscode.window.showWarningMessage('图片无法打开，请在 TAPD 原页查看。');
+      }
+      return;
+    }
+    if (busy) return;
     busy = true;
     try {
       if (message.type === 'ready') await load();

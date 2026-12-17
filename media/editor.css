@@ -10,6 +10,18 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .description pre,.description table { overflow: auto; white-space: pre-wrap; max-width: 100%; }
 .description td,.description th { border: 1px solid var(--line); padding: 4px; }
+.inlineImage { display: block; margin: 10px 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
+.imageBar { padding: 6px 10px; min-height: 35px; color: var(--muted); font-size: 12px; white-space: normal; flex-wrap: wrap; }
+.imageBar .grow { min-width: 85px; }
+.thumb { cursor: zoom-in; padding: 0; width: 100%; display: flex; border-radius: 0; background: var(--vscode-textCodeBlock-background); }
+.thumb img { display: block; max-height: 55vh; max-width: 100%; object-fit: contain; }
+.viewer { width: 96vw; height: 94vh; max-width: 96vw; max-height: 94vh; padding: 0; color: inherit; border: 1px solid var(--line); background: var(--vscode-editor-background); border-radius: 8px; }
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer::backdrop { background: #000a; }
+.viewerTools { padding: 9px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.viewer .canvas { overflow: auto; display: flex; flex: 1; min-height: 0; }
+.viewer img { flex: none; margin: auto; max-width: 100%; max-height: 100%; cursor: zoom-in; }
+.viewer.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px 20px; }
 .full { grid-column: 1/-1; }
 label { display: flex; justify-content: space-between; min-height: 24px; align-items: center; margin-bottom: 4px; }

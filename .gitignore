@@ -115,3 +115,4 @@ dist
 # VS Code extension packages and test profiles
 *.vsix
 .vscode-test/
+.DS_Store
