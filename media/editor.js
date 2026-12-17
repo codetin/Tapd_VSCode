@@ -1,0 +1,167 @@
+'use strict';
+
+let data;
+const alertBox = el('div', 'error');
+alertBox.setAttribute('role', 'alert');
+const modeNames = { create: '新建缺陷', edit: '编辑缺陷', flow: '流转缺陷', accept: '接受缺陷' };
+
+function showError(message) {
+  alertBox.hidden = !message;
+  alertBox.textContent = message || '';
+  if (message) alertBox.scrollIntoView({ block: 'nearest' });
+}
+
+function editorHeader() {
+  const { project, bug } = data;
+  return el('header', 'row muted', icon('grid'), el('span', 'cut grow', project.name),
+    bug && copyId(bug.id, () => post('copy')),
+    bug && tool('open', '在 TAPD 中打开', () => post('open')));
+}
+
+function description(source) {
+  const content = el('div', 'description');
+  if (!source) {
+    content.append(el('span', 'muted', '暂无描述'));
+    return content;
+  }
+  // Parse into inert template content. Rebuild only formatting, without attributes or URLs.
+  const template = document.createElement('template');
+  template.innerHTML = source;
+  const allowed = new Set('p div span ul ol li pre code b i strong em br hr blockquote h1 h2 h3 h4 table tr td th tbody thead s u'.split(' '));
+  function walk(parent, output) {
+    for (const node of parent.childNodes) {
+      const tag = node.localName;
+      if (node.nodeType === Node.TEXT_NODE) output.append(node.textContent);
+      else if (tag === 'img') output.append(el('span', 'muted', '[图片请在 TAPD 中查看]'));
+      else if (allowed.has(tag)) {
+        const child = el(tag);
+        walk(node, child);
+        output.append(child);
+      } else if (!['script', 'style', 'iframe', 'object', 'svg'].includes(tag)) walk(node, output);
+    }
+  }
+  walk(template.content, content);
+  return content;
+}
+
+function detail() {
+  const { bug, names, warnings } = data;
+  const action = (type, glyph, main) => button(modeNames[type].slice(0, 2), () => edit(type), main ? 'primary' : 'secondary', glyph);
+  const facts = [
+    ['处理人', bug.owner.replace(/;+$/, '')], ['创建人', bug.reporter], ['模块', bug.module],
+    ['优先级', bug.priority], ['严重程度', bug.severity], ['最后更新', bug.modified]
+  ];
+  app.replaceChildren(editorHeader(), el('section', 'intro',
+    el('div', 'row', el('span', 'tag', names[bug.status] || bug.status), el('span', 'muted', bug.created)),
+    el('h1', '', bug.title), el('div', 'row controls', action('edit', 'edit'),
+      data.accept && action('accept', 'accept', true), data.flows.length ? action('flow', 'flow', !data.accept) : null)),
+    el('dl', '', ...facts.map(([label, value]) => el('div', '', el('dt', 'muted', label), el('dd', '', value || '—')))),
+    el('h2', '', '详细描述'), description(bug.description), alertBox);
+  showError(warnings.join('\n'));
+}
+
+function inputFor(field) {
+  const { type, label, key, required, options, value } = field;
+  let control;
+  const caption = el('span', 'fieldLabel', label, required ? el('span', 'required', ' *') : null);
+  const wrapper = el('div', type === 'textarea' || key === 'title' ? 'field full' : 'field');
+  if (type === 'textarea') {
+    control = el('textarea');
+    control.rows = key === 'description' ? 8 : 3;
+  } else if (options.length && type !== 'person') {
+    const items = [['', '请选择'], ...options];
+    if (value && !items.some(([v]) => v === value)) items.push([value, value]);
+    control = choice(label, items, value, () => {});
+  } else {
+    control = el('input');
+    control.type = type === 'date' ? type : 'text';
+  }
+  control.name = key;
+  control.id = 'field-' + key;
+  control.value = value;
+  control.required = required;
+  const labelEl = el('label', '', caption);
+  labelEl.htmlFor = control.id;
+  wrapper.append(labelEl, control);
+  if (type === 'person') {
+    control.placeholder = 'TAPD 成员昵称，多个用分号隔开';
+    labelEl.append(button('填入我', () => { control.value = data.nick; }, 'link tiny'));
+  }
+  if (key === 'description') {
+    control.placeholder = '填写复现步骤、实际结果和期望结果，支持 HTML';
+    const preview = el('div');
+    preview.hidden = true;
+    const toggle = button('预览', () => {
+      preview.hidden = !preview.hidden;
+      control.hidden = !preview.hidden;
+      toggle.textContent = preview.hidden ? '预览' : '编辑原文';
+      if (!preview.hidden) preview.replaceChildren(description(control.value));
+    }, 'link tiny');
+    labelEl.append(toggle);
+    wrapper.append(preview);
+  }
+  return wrapper;
+}
+
+function edit(mode, index = 0, prior = {}) {
+  const { bug, nick, names, warnings } = data;
+  const flow = mode === 'flow', accepting = mode === 'accept';
+  const spec = flow ? data.flows[index] : accepting ? data.accept : data.edit;
+  const form = el('form');
+  // Browser controls normalize dates and line endings. Never resubmit untouched fields.
+  const initial = new Map();
+  const valueMap = () => Object.fromEntries([...new FormData(form)].filter(([key, value]) =>
+    Object.hasOwn(prior, key) || value !== initial.get(key)));
+  if (flow || accepting) {
+    const target = flow ? choice('目标状态', data.flows.map(({ to }) => [to, names[to] || to]), spec.to,
+      value => edit(mode, data.flows.findIndex(f => f.to === value), valueMap())) :
+      el('strong', '', names[spec.to] || spec.to);
+    form.append(el('div', 'row destination', el('span', 'tag', names[bug.status] || bug.status), icon('next'), target));
+  }
+  const main = el('div', 'fields'), extra = el('div', 'fields');
+  for (const field of spec.fields) {
+    const input = inputFor({ ...field, value: prior[field.key] ?? field.value });
+    initial.set(field.key, input.querySelector('input,textarea,select').value);
+    if (accepting && field.key === 'current_owner') {
+      input.querySelector('input').readOnly = true;
+      input.querySelector('button')?.remove();
+    }
+    (field.extra ? extra : main).append(input);
+  }
+  form.append(main);
+  if (extra.childElementCount) form.append(el('details', '', el('summary', '', '更多字段'), extra));
+
+  const cancel = button('取消', () => bug ? detail() : post('close'), 'secondary');
+  const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受' })[mode]);
+  save.type = 'submit';
+  const footer = el('footer', 'row', el('span', 'grow cut muted', '操作人 · ' + nick), cancel, save);
+  form.append(alertBox, footer);
+  form.onsubmit = event => {
+    event.preventDefault();
+    const values = valueMap();
+    save.disabled = cancel.disabled = true;
+    showError('');
+    post('save', { mode, target: spec.to, values });
+  };
+  app.replaceChildren(editorHeader(), el('div', 'intro', el('h1', '', modeNames[mode]),
+    (flow || accepting) ? el('p', 'muted', bug.title) : null), form);
+  showError(warnings.join('\n'));
+  if (!warnings.length && mode === 'create') form.elements.namedItem('title').focus();
+}
+
+function load() {
+  app.replaceChildren(el('div', 'empty', '正在读取缺陷与工作流…'));
+  post('ready');
+}
+window.addEventListener('message', ({ data: message }) => {
+  if (message.type === 'loaded') {
+    data = message;
+    if (data.mode === 'detail') detail();
+    else edit(data.mode);
+  } else if (message.type === 'error') {
+    if (!data) app.replaceChildren(el('div', 'empty', alertBox, button('重新加载', load, 'secondary', 'refresh')));
+    app.querySelectorAll('footer button').forEach(btn => { btn.disabled = false; });
+    showError(message.message);
+  }
+});
+load();

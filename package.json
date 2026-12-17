@@ -1,0 +1,44 @@
+{
+  "name": "tapd-bugs",
+  "displayName": "TAPD 缺陷助手",
+  "description": "在活动栏浏览 TAPD 项目和开放缺陷，复制 ID、新建、编辑、接受和流转缺陷。",
+  "version": "0.1.0",
+  "publisher": "codetin",
+  "icon": "media/icon.png",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/codetin/Tapd_VSCode.git" },
+  "engines": { "vscode": "^1.96.0" },
+  "extensionKind": ["ui"],
+  "categories": ["Other"],
+  "keywords": ["tapd", "bug", "缺陷", "项目管理"],
+  "main": "./src/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "tapdBugs", "title": "TAPD", "icon": "media/tapd.svg" }
+      ]
+    },
+    "views": {
+      "tapdBugs": [
+        { "id": "tapdBugs.explorer", "type": "webview", "name": "TAPD", "contextualTitle": "TAPD 缺陷助手" }
+      ]
+    },
+    "commands": [
+      { "command": "tapdBugs.login", "title": "绑定账号", "category": "TAPD" },
+      { "command": "tapdBugs.logout", "title": "解除绑定", "category": "TAPD" },
+      { "command": "tapdBugs.projects", "title": "查看项目", "category": "TAPD" },
+      { "command": "tapdBugs.refresh", "title": "刷新", "category": "TAPD", "icon": "$(refresh)" },
+      { "command": "tapdBugs.create", "title": "新建缺陷", "category": "TAPD", "icon": "$(add)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "tapdBugs.create", "when": "view == tapdBugs.explorer && tapdBugs.inProject", "group": "navigation@1" },
+        { "command": "tapdBugs.refresh", "when": "view == tapdBugs.explorer && tapdBugs.connected", "group": "navigation@2" }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "vsce package --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/codetin/Tapd_VSCode/main/"
+  }
+}

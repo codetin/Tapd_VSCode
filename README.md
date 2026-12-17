@@ -1,0 +1,45 @@
+# TAPD 缺陷助手
+
+从 VS Code 活动栏选择 TAPD 项目，查看开放缺陷，点击完整 ID 复制，或打开缺陷详情进行编辑、接受和流转。适用于 VS Code 桌面版 1.96 及以上版本和 TAPD 公有云。
+
+![在 VS Code 中打开缺陷列表和详情，图中使用模拟项目数据](docs/preview.png)
+
+## 首次绑定
+
+1. 在 VS Code 扩展视图中搜索 `@id:codetin.tapd-bugs`，安装 [TAPD 缺陷助手](https://marketplace.visualstudio.com/items?itemName=codetin.tapd-bugs)。离线安装时，可从 [GitHub Releases](https://github.com/codetin/Tapd_VSCode/releases/latest) 下载 VSIX，在扩展视图右上角「…」中选择「从 VSIX 安装」。
+2. 登录 [TAPD 个人访问令牌页](https://www.tapd.cn/personal_settings/index?tab=personal_token)，点击「创建个人访问令牌」。按企业可用权限授权本人信息、参与项目、缺陷及工作流读取，以及需要的缺陷创建和更新操作。若没有入口，请向企业管理员确认个人令牌及 API 是否可用。
+3. 点击左侧带对勾的虫形图标，选择「绑定 TAPD 账号」，在 VS Code 的密码输入框粘贴令牌。插件直接访问 `https://api.tapd.cn`，无需创建网页应用或云应用，无需启动本地服务。
+4. 插件尝试自动读取账号昵称和企业信息。如果出现补充信息提示，请填本人在项目中的成员昵称 `nick` 或公司 ID `company_id`。公司 ID 和项目 ID 是不同字段。
+5. 选择项目即可查看开放缺陷。点击左上方返回箭头切换项目。项目、缺陷的可见性和可执行的操作受 TAPD 授权约束。
+
+令牌和账号标识保存在 VS Code [SecretStorage](https://code.visualstudio.com/api/references/vscode-api#SecretStorage) 中。令牌只由扩展宿主用于 API 鉴权，不写入工作区文件或 Webview。侧栏底部的退出按钮可解除本机绑定。如要撤销令牌，请同时到 TAPD 的个人访问令牌页操作。
+
+## 使用
+
+| 操作 | 入口与行为 |
+| --- | --- |
+| 浏览 | 自动按每页 200 条向 TAPD 请求，排除项目工作流的所有结束状态。长列表分批显示，点击底部「显示更多」继续查看。读取中或加载出错时，当前数量可能仅代表部分结果。 |
+| 查找 | 按标题、完整或部分 ID、处理人、创建人或模块搜索。选择状态，或点「我的」只看分给本人的缺陷。 |
+| 复制 ID | 点击列表或详情上方的蓝色编号。复制的是完整长 ID，保留全部数字。 |
+| 查看 | 点击标题展开详情。右上角的外链按钮打开 TAPD 原页。详情预览仅展示文本和基本格式，图片及附件请在原页查看。 |
+| 新建 | 点击「新建」并填写标题及项目必填项。启用默认模板值和必填校验。创建成功后可直接复制 ID。 |
+| 编辑、转交 | 悬停列表项点击铅笔，或在详情中点击「编辑」。处理人填 TAPD 成员昵称，可用英文分号分隔，也可点击「填入我」。描述支持编辑 HTML 原文并预览。 |
+| 接受 | 点击对勾，核对目标状态及附加字段，确认后将处理人设为当前账号。优先匹配 `in_progress` 或常见中文接受状态。无法识别自定义接受状态时，请使用「流转」手动选择。 |
+| 流转 | 点击双箭头，选择从当前状态可达的目标，填写附加字段并确认。提交时请求 TAPD 校验路径、条件、必填字段和操作权限。流转到结束状态后，缺陷会从开放列表移除。 |
+| 刷新 | 点击侧栏标题右侧的刷新图标。插件也会在提交成功后刷新当前项目。 |
+
+命令面板中输入 `TAPD` 可找到绑定、解除绑定、查看项目、刷新和新建缺陷。
+
+## 注意事项
+
+- 当前版本支持单个个人令牌。项目清单通过[用户参与的项目](https://open.tapd.cn/document/api-doc/API文档/api_reference/workspace/user_participant_projects.html)获取，过滤企业目录。管理员可能看到其管理范围内的项目。
+- 插件依据[工作流结束状态](https://open.tapd.cn/document/api-doc/API文档/api_reference/workflow/get_workflow_last_steps.html)判断开放范围。若读取失败，请检查相关权限，避免将已关闭的缺陷误算为开放。
+- 流转表单从[工作流细则](https://open.tapd.cn/document/api-doc/API文档/api_reference/workflow/get_workflow_all_transitions.html)读取可选路径及附加字段，最终由[更新缺陷接口](https://open.tapd.cn/document/api-doc/API文档/api_reference/bug/update_bug.html)校验。复杂联动字段、附件和关联对象可能需要在 TAPD 原页完成。
+- 提交更新前会复查状态和最后修改时间。若有冲突，请先保留输入内容，再刷新并重新打开。若网络中断导致提交结果未知，先刷新确认，以免重复创建。
+- 真实项目的访问和变更均使用绑定令牌的权限。请勿把令牌填入项目配置、代码或问题反馈。
+
+## 开发与打包
+
+插件没有运行时第三方依赖。打开此目录按 F5 可启动扩展开发宿主。执行 `npm test` 运行离线测试。已安装 `@vscode/vsce` 的环境中执行 `npm run package` 生成 VSIX，或使用 `bunx --package @vscode/vsce vsce package --no-dependencies`。
+
+参考 [TAPD 开放平台](https://open.tapd.cn/)、[腾讯云个人令牌接入说明](https://cloud.tencent.com/developer/mcp/server/11474)、[查询缺陷](https://open.tapd.cn/document/api-doc/API文档/api_reference/bug/get_bugs.html)和[创建缺陷](https://open.tapd.cn/document/api-doc/API文档/api_reference/bug/add_bug.html)。本插件为独立开发的 TAPD 客户端。

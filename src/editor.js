@@ -1,0 +1,93 @@
+'use strict';
+
+const vscode = require('vscode');
+const { transitions, buildForm, changesFor, bugSummary } = require('./model');
+
+function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
+  const panel = vscode.window.createWebviewPanel(
+    'tapdBugs.bug', id ? '缺陷 #' + id.slice(-6) : '新建缺陷 · ' + project.name,
+    vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }
+  );
+  const web = panel.webview;
+  let closed = false, busy = false, model;
+  panel.onDidDispose(() => { closed = true; });
+  const send = message => { if (!closed) web.postMessage(message); };
+
+  async function load() {
+    const warnings = [];
+    const optional = (promise, fallback) => promise.catch(error => {
+      warnings.push(error.message);
+      return fallback;
+    });
+    const [bug, fields, raw] = await Promise.all([
+      id ? api.detail(project.id, id) : {},
+      optional(api.fields(project.id), {}),
+      optional(api.transitions(project.id), [])
+    ]);
+    const rules = transitions(raw);
+    model = { bug, nick, mode, rules, names, fields: fields || {} };
+    const paths = rules.filter(r => r.from === bug.status && r.to !== r.from);
+    const targets = [...new Set(paths.map(r => r.to))];
+    let accept;
+    if (id) {
+      try { accept = buildForm({ ...model, mode: 'accept' }); }
+      catch (error) { if (mode === 'accept') warnings.push(error.message); }
+      if (mode === 'accept' && !accept) mode = 'flow';
+      if (mode === 'flow' && !targets.length) {
+        mode = 'detail';
+        warnings.push('没有可用的流转路径，请检查当前状态与项目工作流。');
+      }
+    }
+    send({
+      type: 'loaded', project, nick, mode, names, warnings, accept,
+      bug: id ? { ...bugSummary(bug, fields), description: bug.description, created: bug.created } : undefined,
+      edit: buildForm({ ...model, mode: id ? 'edit' : 'create' }),
+      flows: targets.map(to => buildForm({ ...model, mode: 'flow' }, to))
+    });
+  }
+
+  async function save(message) {
+    const allowed = id ? ['edit', 'flow', 'accept'] : ['create'];
+    if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
+    const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
+    if (id) {
+      const current = await api.detail(project.id, id);
+      if (current.modified !== model.bug.modified || current.status !== model.bug.status) {
+        throw new Error('此缺陷已被其他人更新。请保留输入内容，刷新列表后重新打开再提交。');
+      }
+    }
+    if (closed) return;
+    const updated = await api.save(project.id, changes);
+    onSaved();
+    if (!closed) panel.dispose();
+    if (id) {
+      vscode.window.setStatusBarMessage('$(check) 已更新缺陷 #' + updated.id, 3500);
+      return;
+    }
+    const action = await vscode.window.showInformationMessage(
+      `已创建缺陷 #${updated.id}`, '复制 ID');
+    if (action) await copy(updated.id);
+  }
+
+  web.onDidReceiveMessage(async message => {
+    if (closed || busy) return;
+    busy = true;
+    try {
+      if (message.type === 'ready') await load();
+      if (message.type === 'copy' && id) await copy(id);
+      if (message.type === 'close') panel.dispose();
+      if (message.type === 'open' && id) {
+        await vscode.env.openExternal(vscode.Uri.parse(`https://www.tapd.cn/${project.id}/bugtrace/bugs/view/${id}`));
+      }
+      if (message.type === 'save') await save(message);
+    } catch (error) {
+      send({ type: 'error', message: error.message });
+    } finally {
+      busy = false;
+    }
+  });
+  render(web);
+  return panel;
+}
+
+module.exports = { openEditor };
