@@ -28,6 +28,12 @@ label { display: flex; justify-content: space-between; min-height: 24px; align-i
 .tiny { padding: 0 3px; font-size: 12px; }
 .required { color: var(--vscode-errorForeground); }
 textarea { resize: vertical; display: block; min-height: 76px; }
+.pasteCaption { display: block; margin-top: 5px; font-size: 12px; }
+.pasteTray { display: flex; flex-wrap: wrap; gap: 10px; }
+.pasteItem { margin-top: 6px; display: grid; justify-items: center; gap: 3px; }
+.pasteThumb { padding: 2px; border: 1px solid var(--line); cursor: zoom-in; }
+.pasteThumb img { width: 88px; height: 54px; object-fit: contain; }
+textarea[hidden] ~ .pasteHint { display: none; }
 input,select,textarea { padding: 7px 9px; }
 input[readonly] { color: var(--muted); }
 .destination { margin: 20px 0; background: var(--soft); padding: 14px 16px; border-radius: 6px; }

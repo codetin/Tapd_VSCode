@@ -56,10 +56,11 @@ class Tapd {
 
   async call(path, params = {}, method = 'GET', signal = this.abort.signal) {
     const url = new URL('https://api.tapd.cn/' + path);
-    const body = new URLSearchParams(params);
+    const multipart = params instanceof FormData;
+    const body = multipart ? params : new URLSearchParams(params);
     const headers = { Authorization: 'Bearer ' + this.token, Accept: 'application/json' };
     if (method === 'GET') url.search = body.toString();
-    else headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    else if (!multipart) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     const timeout = AbortSignal.timeout(25000);
     let response, payload;
     try {
@@ -73,7 +74,8 @@ class Tapd {
       if (error instanceof TapdError) throw error;
       if (signal.aborted || this.abort.signal.aborted) throw new TapdError('请求已取消。');
       const reason = timeout.aborted ? '请求超时' : response ? '响应格式异常' : '网络连接失败';
-      const hint = method === 'POST' ? '提交结果未知，请刷新确认后再操作。' : '请检查网络或稍后重试。';
+      const hint = multipart ? '图片上传结果未知，缺陷尚未提交。' :
+        method === 'POST' ? '提交结果未知，请刷新确认后再操作。' : '请检查网络或稍后重试。';
       throw new TapdError(`TAPD ${reason}${response ? ' (HTTP ' + response.status + ')' : ''}。${hint}`, response?.status);
     }
     if (!response.ok || Number(payload?.status) !== 1) {

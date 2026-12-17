@@ -43,7 +43,7 @@ function bugRow(bug) {
   const owner = el('span', 'row grow cut', icon('user'), el('span', 'cut', bug.owner.replace(/;+$/, '') || '未分配'));
   owner.title = bug.owner;
   const priority = el('span', 'row cut priority', icon('flag'), bug.priority || bug.severity || '—');
-  priority.dataset.level = bug.level;
+  priority.dataset.priority = String(bug.priority || '').replace(/\s+/g, '').toLowerCase();
   priority.title = '优先级 ' + (bug.priority || '—') + ' · 严重程度 ' + (bug.severity || '—');
   return el('article', 'bug', el('div', 'row', copyId(bug.id, () => run('copy')),
     el('span', 'grow'), actions), title, el('div', 'row meta muted', badge, owner, priority));

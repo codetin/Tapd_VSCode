@@ -37,8 +37,22 @@ header { padding: 8px 12px 10px; border-bottom: 1px solid var(--line); }
 .meta svg { width: 13px; height: 13px; }
 .meta .row { gap: 3px; }
 .tag,.priority { max-width: 37%; flex-shrink: 0; }
-.priority[data-level=fatal] { color: var(--vscode-errorForeground); }
-.priority[data-level=serious] { color: var(--vscode-editorWarning-foreground); }
+.priority {
+  --priority-red: #ff6868;
+  --priority-orange: #ffab50;
+  --priority-green: #53ce85;
+}
+:is(.vscode-light, .vscode-high-contrast-light) .priority {
+  --priority-red: #c52222;
+  --priority-orange: #ad4d00;
+  --priority-green: #14763b;
+}
+.priority:is([data-priority="紧急"], [data-priority="紧急high"], [data-priority="urgent"], [data-priority="high"]) {
+  color: var(--priority-red);
+  font-weight: 700;
+}
+.priority[data-priority="高"] { color: var(--priority-orange); font-weight: 700; }
+.priority:is([data-priority="低"], [data-priority="low"]) { color: var(--priority-green); }
 .more { margin: 12px auto; display: flex; }
 footer { font-size: 12px; border-top: 1px solid var(--line); padding: 5px 10px 5px 13px; }
 .error { margin: 12px; }

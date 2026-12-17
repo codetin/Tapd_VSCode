@@ -16,7 +16,7 @@ function render(root, webview, name) {
   const html = `<!doctype html>
     <html lang="zh-CN"><head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${name === 'editor' ? 'img-src data:;' : ''} style-src ${webview.cspSource}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${name === 'editor' ? 'img-src data: blob:;' : ''} style-src ${webview.cspSource}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="${asset('base.css')}">
     <link rel="stylesheet" href="${asset(name + '.css')}">

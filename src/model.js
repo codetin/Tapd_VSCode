@@ -59,7 +59,7 @@ function bugSummary(bug, fields) {
     id: bug.id, title: bug.title || '未命名缺陷', status: bug.status,
     owner: bug.current_owner || '', priority: priorityName(bug, fields),
     severity: fields?.severity?.options?.[bug.severity] || severity[bug.severity] || bug.severity,
-    level: bug.severity, modified: bug.modified, reporter: bug.reporter, module: bug.module
+    modified: bug.modified, reporter: bug.reporter, module: bug.module
   };
 }
 

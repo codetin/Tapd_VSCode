@@ -2,7 +2,7 @@
 
 const vscode = require('vscode');
 const { transitions, buildForm, changesFor, bugSummary } = require('./model');
-const { previewImage, openImageUrl } = require('./images');
+const { previewImage, openImageUrl, uploadPastedImages } = require('./images');
 
 function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
   const panel = vscode.window.createWebviewPanel(
@@ -11,6 +11,7 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   );
   const web = panel.webview;
   const images = new AbortController();
+  const uploaded = new Map();
   let closed = false, busy = false, model;
   panel.onDidDispose(() => { closed = true; images.abort(); });
   const send = message => { if (!closed) web.postMessage(message); };
@@ -48,15 +49,28 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     });
   }
 
+  async function checkCurrent() {
+    const current = await api.detail(project.id, id);
+    if (current.modified !== model.bug.modified || current.status !== model.bug.status ||
+        current.description !== model.bug.description) {
+      throw new Error('此缺陷已被其他人更新。请保留输入内容，刷新列表后重新打开再提交。');
+    }
+  }
+
   async function save(message) {
     const allowed = id ? ['edit', 'flow', 'accept'] : ['create'];
     if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
     const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
-    if (id) {
-      const current = await api.detail(project.id, id);
-      if (current.modified !== model.bug.modified || current.status !== model.bug.status) {
-        throw new Error('此缺陷已被其他人更新。请保留输入内容，刷新列表后重新打开再提交。');
-      }
+    if (id) await checkCurrent();
+    if (changes.description?.includes('tapd-paste:')) {
+      changes.description = await uploadPastedImages({
+        api, project: project.id, description: changes.description, files: message.files,
+        cache: uploaded, signal: images.signal,
+        progress: (index, total) => send({ type: 'progress', text: `正在上传图片 ${index}/${total}` })
+      });
+      if (closed) return;
+      send({ type: 'progress', text: '正在保存缺陷…' });
+      if (id) await checkCurrent();
     }
     if (closed) return;
     const updated = await api.save(project.id, changes);

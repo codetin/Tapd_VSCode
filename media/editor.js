@@ -47,6 +47,7 @@ function description(source) {
 }
 
 function detail() {
+  clearPastedImages();
   const { bug, names, warnings } = data;
   const action = (type, glyph, main) => button(modeNames[type].slice(0, 2), () => edit(type), main ? 'primary' : 'secondary', glyph);
   const facts = [
@@ -105,6 +106,7 @@ function inputFor(field) {
     }, 'link tiny');
     labelEl.append(toggle);
     wrapper.append(preview);
+    enableImagePaste(control, wrapper);
   }
   return wrapper;
 }
@@ -141,14 +143,26 @@ function edit(mode, index = 0, prior = {}) {
   const cancel = button('取消', () => bug ? detail() : post('close'), 'secondary');
   const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受' })[mode]);
   save.type = 'submit';
-  const footer = el('footer', 'row', el('span', 'grow cut muted', '操作人 · ' + nick), cancel, save);
+  const status = el('span', 'grow cut muted', '操作人 · ' + nick);
+  status.setAttribute('role', 'status');
+  const footer = el('footer', 'row', status, cancel, save);
   form.append(alertBox, footer);
-  form.onsubmit = event => {
+  form.onsubmit = async event => {
     event.preventDefault();
+    if (form.inert) return;
     const values = valueMap();
+    form.inert = true;
     save.disabled = cancel.disabled = true;
+    status.textContent = '正在准备提交…';
     showError('');
-    post('save', { mode, target: spec.to, values });
+    try {
+      const files = await pastedFiles(values.description);
+      post('save', { mode, target: spec.to, values, files });
+    } catch {
+      form.inert = save.disabled = cancel.disabled = false;
+      status.textContent = '操作人 · ' + nick;
+      showError('无法读取粘贴的图片，请移除后重新粘贴。');
+    }
   };
   app.replaceChildren(editorHeader(), el('div', 'intro', el('h1', '', modeNames[mode]),
     (flow || accepting) ? el('p', 'muted', bug.title) : null), form);
@@ -165,8 +179,16 @@ window.addEventListener('message', ({ data: message }) => {
     data = message;
     if (data.mode === 'detail') detail();
     else edit(data.mode);
+  } else if (message.type === 'progress') {
+    const status = app.querySelector('[role=status]');
+    if (status) status.textContent = message.text;
   } else if (message.type === 'error') {
     if (!data) app.replaceChildren(el('div', 'empty', alertBox, button('重新加载', load, 'secondary', 'refresh')));
+    const form = app.querySelector('form');
+    if (form) {
+      form.inert = false;
+      form.querySelector('[role=status]').textContent = '操作人 · ' + data.nick;
+    }
     app.querySelectorAll('footer button').forEach(btn => { btn.disabled = false; });
     showError(message.message);
   }

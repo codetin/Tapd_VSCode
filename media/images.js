@@ -88,7 +88,9 @@ function inlineImage(node, index) {
   function start() {
     label.textContent = '正在加载 ' + name + '…';
     bar.replaceChildren(label);
-    if (/^data:image\/(?:png|jpe?g|gif|bmp|webp);base64,/i.test(src) && src.length <= 16 * 1024 * 1024) {
+    if (pasted.has(src)) {
+      show({ image: pasted.get(src).url });
+    } else if (/^data:image\/(?:png|jpe?g|gif|bmp|webp);base64,/i.test(src) && src.length <= 16 * 1024 * 1024) {
       show({ image: src });
     } else if (src && src.length <= 8192) {
       imageQueue.push({ src, show, root });
@@ -112,3 +114,93 @@ window.addEventListener('message', ({ data: result }) => {
   item.show(result);
   pumpImages();
 });
+
+// Local files stay in this editor until the user submits. A short marker keeps
+// the textarea editable without embedding base64 or temporary download URLs.
+const pasted = new Map();
+let pasteSequence = 0;
+const marker = key => `<img src="${key}">`;
+
+function clearPastedImages() {
+  for (const entry of pasted.values()) URL.revokeObjectURL(entry.url);
+  pasted.clear();
+}
+
+async function pastedFiles(text = '') {
+  const files = [];
+  for (const [key, item] of pasted) {
+    if (text.includes(marker(key))) files.push({ key, bytes: await item.file.arrayBuffer() });
+  }
+  return files;
+}
+
+function enableImagePaste(control, wrapper) {
+  const tray = el('div', 'pasteTray');
+  const caption = el('small', 'muted pasteCaption');
+  const hint = el('div', 'pasteHint', caption, tray);
+  wrapper.append(hint);
+  let lastKeys;
+  function refresh() {
+    const keys = [...new Set([...control.value.matchAll(/<img src="(tapd-paste:\d+)">/g)]
+      .map(match => match[1]).filter(key => pasted.has(key)))];
+    if (lastKeys === keys.join(',')) return;
+    lastKeys = keys.join(',');
+    tray.replaceChildren();
+    for (const key of keys) {
+      const item = pasted.get(key);
+      const tag = marker(key);
+      const img = el('img');
+      img.src = item.url;
+      img.alt = '粘贴图片 ' + key.split(':')[1];
+      const thumb = button('', () => zoomImage(img), 'pasteThumb');
+      thumb.title = '点击放大';
+      thumb.append(img);
+      const remove = button('移除', () => {
+        const start = control.value.indexOf(tag);
+        if (start >= 0) control.setRangeText('', start, start + tag.length, 'end');
+        if (!control.value.includes(tag)) {
+          URL.revokeObjectURL(item.url);
+          pasted.delete(key);
+        }
+        control.focus();
+        refresh();
+      }, 'link tiny');
+      tray.append(el('div', 'pasteItem', thumb, remove));
+    }
+    caption.textContent = tray.childElementCount ? '图片将在保存时上传到当前项目，可点击缩略图预览。' :
+      '支持粘贴截图，单张不超过 12 MB。保存时上传。';
+  }
+
+  control.addEventListener('paste', event => {
+    const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith('image/'));
+    if (!files.length) return;
+    event.preventDefault();
+    if (files.some(file => !/^image\/(png|jpeg|gif|bmp)$/.test(file.type))) {
+      showError('请粘贴 PNG、JPEG、GIF 或 BMP 格式的图片。');
+      return;
+    }
+    if (files.some(file => !file.size || file.size > 12 * 1024 * 1024)) {
+      showError('图片为空或超过单张 12 MB 的限制。');
+      return;
+    }
+    const before = control.value.slice(0, control.selectionStart);
+    const after = control.value.slice(control.selectionEnd);
+    if (/<[^<>]*$/.test(before) && /^[^<>]*>/.test(after)) {
+      showError('请将光标移到 HTML 标签外再粘贴图片。');
+      return;
+    }
+    const tags = files.map(file => {
+      const key = 'tapd-paste:' + ++pasteSequence;
+      pasted.set(key, { file, url: URL.createObjectURL(file) });
+      return marker(key);
+    }).join('');
+    // Chromium's native insertText preserves undo history for a paste.
+    if (document.activeElement !== control || !document.execCommand('insertText', false, tags)) {
+      control.setRangeText(tags, control.selectionStart, control.selectionEnd, 'end');
+    }
+    showError('');
+    refresh();
+  });
+  control.addEventListener('input', refresh);
+  refresh();
+}
