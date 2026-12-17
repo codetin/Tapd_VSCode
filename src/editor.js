@@ -87,6 +87,14 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
 
   web.onDidReceiveMessage(async message => {
     if (closed) return;
+    if (message.type === 'members' && model) {
+      try {
+        send({ type: 'members', ...await api.members(project) });
+      } catch {
+        send({ type: 'members', scope: 'unavailable' });
+      }
+      return;
+    }
     if (message.type === 'image' && model) {
       const result = await previewImage(api, project.id, message.src, images.signal);
       send({ type: 'image', key: message.key, ...result });

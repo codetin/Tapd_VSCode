@@ -4,12 +4,12 @@ const labels = {
   title: '标题', description: '详细描述', priority_label: '优先级', severity: '严重程度',
   current_owner: '处理人', module: '模块', deadline: '解决期限', resolution: '解决方法',
   remarks: '备注', te: '测试人员', de: '开发人员', auditer: '审核人', confirmer: '验证人',
-  fixer: '修复人', closer: '关闭人', begin: '预计开始', due: '预计结束', cc: '抄送人',
+  fixer: '修复人', closer: '关闭人', begin: '预计开始', due: '预计结束', cc: '抄送人', participator: '参与人',
   iteration_id: '迭代 ID', version_report: '发现版本', version_fix: '合入版本', bugtype: '缺陷类型',
   frequency: '重现规律', label: '标签', feature: '特性'
 };
 const common = ['title', 'description', 'current_owner', 'priority_label', 'severity', 'module', 'deadline'];
-const people = new Set(['current_owner', 'te', 'de', 'auditer', 'confirmer', 'fixer', 'closer', 'cc']);
+const people = new Set(['current_owner', 'te', 'de', 'auditer', 'confirmer', 'fixer', 'closer', 'cc', 'participator']);
 const severity = { fatal: '致命', serious: '严重', normal: '一般', prompt: '提示', advice: '建议' };
 const priority = { urgent: '紧急', high: '高', medium: '中', low: '低', insignificant: '无关紧要' };
 const protectedKeys = new Set(['id', 'workspace_id', 'status', 'v_status', 'reporter', 'current_user',

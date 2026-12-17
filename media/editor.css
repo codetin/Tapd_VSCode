@@ -36,6 +36,27 @@ textarea { resize: vertical; display: block; min-height: 76px; }
 textarea[hidden] ~ .pasteHint { display: none; }
 input,select,textarea { padding: 7px 9px; }
 input[readonly] { color: var(--muted); }
+.memberPicker { position: relative; }
+.memberPicker input { padding-right: 34px; }
+.memberPicker .tool { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); }
+.memberPicker .tool svg { transform: rotate(90deg); }
+.memberPicker input[aria-expanded=true] + .tool svg { transform: rotate(-90deg); }
+.memberPopup {
+  position: absolute; inset: calc(100% + 4px) 0 auto; z-index: 2;
+  background: var(--vscode-editorWidget-background,var(--vscode-editor-background));
+  border: 1px solid var(--vscode-editorWidget-border,var(--line)); border-radius: 5px;
+  box-shadow: 0 3px 12px var(--vscode-widget-shadow); overflow: hidden;
+}
+.memberPopup.above { top: auto; bottom: calc(100% + 4px); }
+.memberHeading { padding: 6px 10px; font-size: 12px; }
+.memberList { max-height: min(220px,34vh); overflow-y: auto; overscroll-behavior: contain; }
+.memberOption { padding: 6px 10px; cursor: pointer; gap: 12px; }
+.memberOption .muted { max-width: 55%; }
+.memberOption[aria-selected=true] {
+  background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground);
+}
+.memberOption[aria-selected=true] .muted { color: inherit; }
+.memberOption[aria-selected=false]:hover { background: var(--hover); }
 .destination { margin: 20px 0; background: var(--soft); padding: 14px 16px; border-radius: 6px; }
 .destination select { width: auto; max-width: 60%; }
 details { margin: 18px 0; }

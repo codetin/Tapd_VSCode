@@ -22,7 +22,8 @@ function render(root, webview, name) {
     <link rel="stylesheet" href="${asset(name + '.css')}">
     </head><body><main id="app"></main>
     <script nonce="${nonce}" src="${asset('ui.js')}"></script>
-    ${name === 'editor' ? `<script nonce="${nonce}" src="${asset('images.js')}"></script>` : ''}
+    ${name === 'editor' ? `<script nonce="${nonce}" src="${asset('images.js')}"></script>
+    <script nonce="${nonce}" src="${asset('people.js')}"></script>` : ''}
     <script nonce="${nonce}" src="${asset(name + '.js')}"></script>
     </body></html>`;
   // Set the policy on the initial document before enabling scripts.

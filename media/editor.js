@@ -87,7 +87,7 @@ function inputFor(field) {
   labelEl.htmlFor = control.id;
   wrapper.append(labelEl, control);
   if (type === 'person') {
-    control.placeholder = 'TAPD 成员昵称，多个用分号隔开';
+    control.placeholder = '搜索姓名或昵称，多人用分号分隔';
     labelEl.append(button('填入我', () => { control.value = data.nick; }, 'link tiny'));
   }
   if (key === 'description') {
@@ -134,6 +134,8 @@ function edit(mode, index = 0, prior = {}) {
     if (accepting && field.key === 'current_owner') {
       input.querySelector('input').readOnly = true;
       input.querySelector('button')?.remove();
+    } else if (field.type === 'person') {
+      enableMemberPicker(input.querySelector('input'));
     }
     (field.extra ? extra : main).append(input);
   }
@@ -179,6 +181,8 @@ window.addEventListener('message', ({ data: message }) => {
     data = message;
     if (data.mode === 'detail') detail();
     else edit(data.mode);
+  } else if (message.type === 'members') {
+    receiveMembers(message);
   } else if (message.type === 'progress') {
     const status = app.querySelector('[role=status]');
     if (status) status.textContent = message.text;

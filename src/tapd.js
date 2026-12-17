@@ -1,6 +1,7 @@
 'use strict';
 
 const PAGE_SIZE = 200;
+const MEMBER_TTL = 5 * 60 * 1000;
 const LIST_FIELDS = 'id,title,status,current_owner,priority,priority_label,severity,modified,reporter,module';
 const TOKEN_URL = 'https://www.tapd.cn/personal_settings/index?tab=personal_token';
 
@@ -48,10 +49,12 @@ class Tapd {
     this.token = token;
     this.request = request;
     this.abort = new AbortController();
+    this.directories = new Map();
   }
 
   dispose() {
     this.abort.abort();
+    this.directories.clear();
   }
 
   async call(path, params = {}, method = 'GET', signal = this.abort.signal) {
@@ -99,7 +102,55 @@ class Tapd {
     if (company) params.company_id = company;
     const data = await this.call('workspaces/user_participant_projects', params);
     return rows(data, 'Workspace').filter(p => p.category !== 'organization')
-      .map(({ id, name, status }) => ({ id, name: name || id, status }));
+      .map(({ id, name, status, company_id }) => ({
+        id, name: name || id, status, company: String(company_id || company || '')
+      }));
+  }
+
+  async members(project) {
+    // Older project listings may omit the company ID. Resolve it only on first use.
+    try {
+      if (!project.company) {
+        const info = await this.call('workspaces/get_workspace_info', { workspace_id: project.id });
+        project.company = String((info?.Workspace ?? info)?.company_id || '');
+      }
+      if (project.company) {
+        return { scope: 'company', ...await this.directory(project.company) };
+      }
+    } catch (error) {
+      if (this.abort.signal.aborted) throw error;
+      // A token may have project access but no company directory permission.
+    }
+    return { scope: 'project', ...await this.directory(project.id) };
+  }
+
+  async directory(workspace_id) {
+    const cached = this.directories.get(workspace_id);
+    if (cached?.expires > Date.now()) return cached.request;
+    const expires = Date.now() + MEMBER_TTL;
+    const request = this.call('workspaces/users', { workspace_id, fields: 'user,name' }).then(data => {
+      const members = new Map();
+      for (const entry of Array.isArray(data) ? data : []) {
+        const member = entry?.UserWorkspace ?? entry;
+        if (typeof member?.user !== 'string') continue;
+        const nick = member.user.trim();
+        const name = typeof member.name === 'string' ? member.name.trim() : '';
+        if (nick && (name || !members.has(nick))) members.set(nick, { nick, name });
+      }
+      if (!members.size) throw new TapdError('无法获取成员名单。');
+      const collator = new Intl.Collator('zh-CN', { numeric: true });
+      const items = [...members.values()].sort((a, b) =>
+        collator.compare(a.name || a.nick, b.name || b.nick) || collator.compare(a.nick, b.nick));
+      return { items, expires };
+    });
+    // Share concurrent requests across editors, but allow a failed lookup to be retried.
+    this.directories.set(workspace_id, { request, expires });
+    try {
+      return await request;
+    } catch (error) {
+      this.directories.delete(workspace_id);
+      throw error;
+    }
   }
 
   async workflow(workspace_id, signal) {
