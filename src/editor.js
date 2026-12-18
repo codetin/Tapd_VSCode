@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const { transitions, buildForm, changesFor, bugSummary, shortBugId } = require('./model');
 const { previewImage, openImageUrl, uploadPastedImages } = require('./images');
+const { attachmentDownload, collectAttachments, draftDescription, uploadAttachments, insertAttachments } = require('./attachments');
 
 function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
   const panel = vscode.window.createWebviewPanel(
@@ -10,10 +11,10 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }
   );
   const web = panel.webview;
-  const images = new AbortController();
+  const transfers = new AbortController();
   const uploaded = new Map();
-  let closed = false, busy = false, model;
-  panel.onDidDispose(() => { closed = true; images.abort(); });
+  let closed = false, busy = false, model, pendingCreate;
+  panel.onDidDispose(() => { closed = true; transfers.abort(); });
   const send = message => { if (!closed) web.postMessage(message); };
 
   async function load() {
@@ -51,38 +52,100 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
 
   async function checkCurrent() {
     const current = await api.detail(project.id, id);
-    if (current.modified !== model.bug.modified || current.status !== model.bug.status ||
-        current.description !== model.bug.description) {
+    // Adding an attachment can advance modified without changing the editable content.
+    const attached = [...uploaded.keys()].some(key => key.startsWith('attachment:'));
+    const changed = attached
+      ? buildForm({ ...model, mode: 'edit' }).fields.some(({ key }) => current[key] !== model.bug[key]) ||
+        current.priority !== model.bug.priority
+      : current.modified !== model.bug.modified;
+    if (changed || current.status !== model.bug.status || current.description !== model.bug.description) {
       throw new Error('此缺陷已被其他人更新。请保留输入内容，刷新列表后重新打开再提交。');
     }
+  }
+
+  async function attachFiles(bugId, items) {
+    await uploadAttachments({
+      api, project: project.id, id: bugId, items, cache: uploaded, signal: transfers.signal,
+      progress: (index, total) => send({ type: 'progress', text: `正在上传附件 ${index}/${total}` })
+    });
+    send({ type: 'progress', text: '正在保存附件链接…' });
+  }
+
+  async function created(bugId) {
+    if (!closed) panel.dispose();
+    const action = await vscode.window.showInformationMessage(
+      `已创建缺陷 #${shortBugId(bugId)}`, '复制 ID');
+    if (action) await copy(bugId);
+  }
+
+  async function finishAttachments() {
+    const { bugId, items } = pendingCreate;
+    try {
+      await attachFiles(bugId, items);
+      if (closed) return;
+      const current = await api.detail(project.id, bugId);
+      const description = insertAttachments(current.description, items);
+      if (closed) return;
+      if (description !== current.description) {
+        await api.save(project.id, { id: bugId, description, keep_owner: '1', current_user: nick });
+        onSaved();
+      }
+    } catch (error) {
+      send({ type: 'attachmentError', message: `缺陷 #${shortBugId(bugId)} 已创建，附件尚未确认完成。\n${error.message}` });
+      return;
+    }
+    pendingCreate = undefined;
+    await created(bugId);
   }
 
   async function save(message) {
     const allowed = id ? ['edit', 'flow', 'accept'] : ['create'];
     if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
     const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
+    const items = collectAttachments(changes.description, message.files);
     if (id) await checkCurrent();
     if (changes.description?.includes('tapd-paste:')) {
       changes.description = await uploadPastedImages({
         api, project: project.id, description: changes.description, files: message.files,
-        cache: uploaded, signal: images.signal,
+        cache: uploaded, signal: transfers.signal,
         progress: (index, total) => send({ type: 'progress', text: `正在上传图片 ${index}/${total}` })
       });
       if (closed) return;
       send({ type: 'progress', text: '正在保存缺陷…' });
       if (id) await checkCurrent();
     }
+    if (items.length && id) {
+      await attachFiles(id, items);
+      if (closed) return;
+      await checkCurrent();
+      changes.description = insertAttachments(changes.description, items);
+    } else if (items.length) {
+      changes.description = draftDescription(changes.description, items);
+    }
     if (closed) return;
     const updated = await api.save(project.id, changes);
     onSaved();
-    if (!closed) panel.dispose();
-    if (id) {
-      vscode.window.setStatusBarMessage('$(check) 已更新缺陷 #' + shortBugId(updated.id), 3500);
+    if (!id && items.length) {
+      pendingCreate = { bugId: updated.id, items };
+      if (!closed) await finishAttachments();
       return;
     }
-    const action = await vscode.window.showInformationMessage(
-      `已创建缺陷 #${shortBugId(updated.id)}`, '复制 ID');
-    if (action) await copy(updated.id);
+    if (id) {
+      vscode.window.setStatusBarMessage('$(check) 已更新缺陷 #' + shortBugId(updated.id), 3500);
+      if (closed) return;
+      // The write succeeded. A failed read must never enable the old form again.
+      mode = 'detail';
+      model = undefined;
+      uploaded.clear();
+      send({ type: 'progress', text: '已保存，正在刷新缺陷详情…' });
+      try {
+        await load();
+      } catch (error) {
+        send({ type: 'error', saved: true, message: '缺陷已保存，但刷新详情失败。' + error.message });
+      }
+      return;
+    }
+    await created(updated.id);
   }
 
   web.onDidReceiveMessage(async message => {
@@ -96,31 +159,40 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
       return;
     }
     if (message.type === 'image' && model) {
-      const result = await previewImage(api, project.id, message.src, images.signal);
+      const result = await previewImage(api, project.id, message.src, transfers.signal);
       send({ type: 'image', key: message.key, ...result });
       return;
     }
-    if (message.type === 'openImage' && model) {
+    if (model && (message.type === 'openImage' || message.type === 'downloadAttachment')) {
+      const attachment = message.type === 'downloadAttachment';
       try {
-        const url = await openImageUrl(api, project.id, message.src, images.signal);
+        const url = attachment
+          ? await attachmentDownload(api, project.id, message.href, transfers.signal)
+          : await openImageUrl(api, project.id, message.src, transfers.signal);
         if (!closed && !await vscode.env.openExternal(vscode.Uri.parse(url.href))) {
           throw new Error('打开失败');
         }
       } catch {
-        if (!closed) vscode.window.showWarningMessage('图片无法打开，请在 TAPD 原页查看。');
+        if (!closed) vscode.window.showWarningMessage(attachment
+          ? '附件无法下载，请在 TAPD 原页查看。' : '图片无法打开，请在 TAPD 原页查看。');
       }
       return;
     }
     if (busy) return;
     busy = true;
     try {
-      if (message.type === 'ready') await load();
+      if (pendingCreate && message.type === 'retryAttachments') await finishAttachments();
+      if (message.type === 'ready') {
+        if (!pendingCreate) await load();
+        else send({ type: 'attachmentError', message: `缺陷 #${shortBugId(pendingCreate.bugId)} 已创建，附件尚未确认完成。` });
+      }
       if (message.type === 'copy' && id) await copy(id);
       if (message.type === 'close') panel.dispose();
-      if (message.type === 'open' && id) {
-        await vscode.env.openExternal(vscode.Uri.parse(`https://www.tapd.cn/${project.id}/bugtrace/bugs/view/${id}`));
+      const bugId = id || pendingCreate?.bugId;
+      if (message.type === 'open' && bugId) {
+        await vscode.env.openExternal(vscode.Uri.parse(`https://www.tapd.cn/${project.id}/bugtrace/bugs/view/${bugId}`));
       }
-      if (message.type === 'save') await save(message);
+      if (message.type === 'save' && !pendingCreate) await save(message);
     } catch (error) {
       send({ type: 'error', message: error.message });
     } finally {

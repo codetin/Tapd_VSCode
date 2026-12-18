@@ -107,6 +107,11 @@ function buildForm({ mode, bug = {}, fields = {}, rules, names, nick }, target) 
   }
   for (const key of flowing ? ['current_owner'] : common) add(key);
   for (const field of rule?.fields || []) if (field.FieldName) add(field.FieldName, field);
+  if (mode === 'flow' && (rule.to === 'resolved' || names?.[rule.to]?.trim() === '已解决') && bug.reporter?.trim()) {
+    const owner = specs.get('current_owner');
+    owner.value = bug.reporter.trim();
+    owner.defaultsToReporter = true;
+  }
   if (flowing && rule.to === 'resolved' && !specs.has('resolution')) add('resolution');
   if (!flowing) {
     for (const key of new Set([...Object.keys(labels), ...Object.keys(fields).filter(k => /^custom_(plan_)?field_/.test(k))])) {

@@ -64,7 +64,7 @@ class Tapd {
     const headers = { Authorization: 'Bearer ' + this.token, Accept: 'application/json' };
     if (method === 'GET') url.search = body.toString();
     else if (!multipart) headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    const timeout = AbortSignal.timeout(25000);
+    const timeout = AbortSignal.timeout(path === 'files/upload_attachment' ? 120000 : 25000);
     let response, payload;
     try {
       response = await this.request(url, {
@@ -77,7 +77,8 @@ class Tapd {
       if (error instanceof TapdError) throw error;
       if (signal.aborted || this.abort.signal.aborted) throw new TapdError('请求已取消。');
       const reason = timeout.aborted ? '请求超时' : response ? '响应格式异常' : '网络连接失败';
-      const hint = multipart ? '图片上传结果未知，缺陷尚未提交。' :
+      const hint = path === 'files/upload_attachment' ? '附件上传结果未知，请先在 TAPD 核对附件再重试。' :
+        multipart ? '图片上传结果未知，缺陷尚未提交。' :
         method === 'POST' ? '提交结果未知，请刷新确认后再操作。' : '请检查网络或稍后重试。';
       throw new TapdError(`TAPD ${reason}${response ? ' (HTTP ' + response.status + ')' : ''}。${hint}`, response?.status);
     }

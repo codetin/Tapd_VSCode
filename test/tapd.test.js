@@ -165,3 +165,20 @@ test('reject invalid edges and missing values while allowing configured custom f
   assert.equal(update.custom_field_one, 'b');
   assert.equal(update.is_validate_workflow_access, '1');
 });
+
+test('resolving a bug defaults to its reporter, even when the workflow suggests a different owner', () => {
+  for (const to of ['resolved', 'custom_resolved']) {
+    const source = { ...model, mode: 'flow', names: { [to]: to === 'resolved' ? '待验证' : '已解决' },
+      rules: [{ from: bug.status, to, fields: [
+        { FieldName: 'current_owner', DefaultValue: [{ Type: 'default_value', Value: '其他用户' }] }
+      ] }] };
+    const field = buildForm(source, to).fields.find(f => f.key === 'current_owner');
+    assert.equal(field.value, '李四');
+    assert.equal(field.defaultsToReporter, true);
+    assert.equal(changesFor(source, to, {}).current_owner, '李四');
+    assert.equal(changesFor(source, to, { current_owner: '王五' }).current_owner, '王五');
+    const missing = { ...source, bug: { ...bug, reporter: '' } };
+    assert.equal(changesFor(missing, to, {}).current_owner, '其他用户');
+  }
+  assert.equal(changesFor({ ...model, mode: 'flow' }, 'custom_1', { remarks: '好' }).current_owner, bug.current_owner);
+});

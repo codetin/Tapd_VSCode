@@ -1,0 +1,154 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { compileFunction } = require('node:vm');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+
+// Run the panel's real message handler with a local VS Code stub.
+const filename = require.resolve('../src/editor');
+const requireFromEditor = createRequire(filename);
+const mount = compileFunction(readFileSync(filename, 'utf8'), ['module', 'require'], { filename });
+
+async function editor(mode) {
+  const messages = [], writes = [];
+  let record = { id: '1133056587001000935', title: '原内容', status: 'new', modified: '0' };
+  let receive, dispose, disposed = false, refreshes = 0;
+  const panel = {
+    webview: {
+      onDidReceiveMessage(handler) { receive = handler; },
+      postMessage(message) { messages.push(message); }
+    },
+    onDidDispose(handler) { dispose = handler; },
+    dispose() { disposed = true; dispose(); }
+  };
+  const vscode = {
+    ViewColumn: { Active: 1 },
+    window: { createWebviewPanel: () => panel, setStatusBarMessage() {}, showInformationMessage() {} }
+  };
+  const mod = {};
+  mount(mod, name => name === 'vscode' ? vscode : requireFromEditor(name));
+  const api = {
+    async fields() { return {}; },
+    async transitions() {
+      return [
+        { StepPrevious: 'new', StepNext: 'in_progress' },
+        { StepPrevious: 'in_progress', StepNext: 'closed' }
+      ];
+    },
+    async detail() { return record; },
+    async save(project, changes) {
+      writes.push(changes);
+      record = { ...record, ...changes, modified: String(writes.length) };
+      return { id: record.id };
+    }
+  };
+  mod.exports.openEditor({
+    api, mode, id: mode === 'create' ? undefined : record.id,
+    project: { id: '33056587' }, names: {}, nick: '我',
+    render() {}, onSaved() { refreshes++; }
+  });
+  const send = async message => { await receive(message); return messages.at(-1); };
+  await send({ type: 'ready' });
+  return { api, writes, send, get disposed() { return disposed; }, get refreshes() { return refreshes; } };
+}
+
+test('edit, accept and terminal transition reload fresh detail and actions in the same panel', async () => {
+  const page = await editor('edit');
+  const edited = await page.send({ type: 'save', mode: 'edit', values: { title: '新标题' } });
+  assert.equal(edited.mode, 'detail');
+  assert.equal(edited.bug.title, '新标题');
+  assert.equal(edited.bug.modified, '1');
+  assert.equal(edited.accept.to, 'in_progress');
+  const accepted = await page.send({ type: 'save', mode: 'accept', values: {} });
+  assert.equal(accepted.bug.owner, '我');
+  assert.equal(accepted.accept, undefined);
+  assert.deepEqual(accepted.flows.map(f => f.to), ['closed']);
+  const closed = await page.send({ type: 'save', mode: 'flow', target: 'closed', values: {} });
+  assert.equal(closed.mode, 'detail');
+  assert.equal(closed.bug.status, 'closed');
+  assert.deepEqual(closed.flows, []);
+  assert.equal(page.refreshes, 3);
+  assert.equal(page.disposed, false);
+});
+
+test('failed refresh after a successful write only allows a read retry', async () => {
+  const page = await editor('flow');
+  const read = page.api.detail;
+  page.api.detail = async () => {
+    if (page.writes.length) throw new Error('连接中断');
+    return read();
+  };
+  const save = { type: 'save', mode: 'flow', target: 'in_progress', values: {} };
+  const error = await page.send(save);
+  assert.equal(error.saved, true);
+  assert.match(error.message, /已保存.*连接中断/);
+  assert.equal(page.disposed, false);
+  page.api.detail = read;
+  assert.equal((await page.send(save)).type, 'error');
+  const retry = await page.send({ type: 'ready' });
+  assert.equal(retry.mode, 'detail');
+  assert.equal(retry.bug.status, 'in_progress');
+  assert.equal(page.writes.length, 1);
+  assert.equal(page.refreshes, 1);
+});
+
+test('failed saves leave the edit form retryable, while successful creation still closes it', async () => {
+  const page = await editor('edit');
+  const save = { type: 'save', mode: 'edit', values: { title: '再次保存' } };
+  const write = page.api.save;
+  page.api.save = async () => { throw new Error('保存失败'); };
+  const error = await page.send(save);
+  assert.equal(error.saved, undefined);
+  assert.equal(error.message, '保存失败');
+  assert.equal(page.refreshes, 0);
+  page.api.save = write;
+  assert.equal((await page.send(save)).bug.title, '再次保存');
+  const create = await editor('create');
+  await create.send({ type: 'save', mode: 'create', values: { title: '新建' } });
+  assert.equal(create.disposed, true);
+  assert.equal(create.refreshes, 1);
+});
+
+test('new bug attachment retry keeps the original bug ID and never posts the create operation twice', async () => {
+  const page = await editor('create');
+  const submit = { type: 'save', mode: 'create',
+    values: { title: '新缺陷', description: '前<a href="tapd-file:1">save.db</a>后' },
+    files: [{ key: 'tapd-file:1', name: 'save.db', bytes: Uint8Array.of(0, 1, 2).buffer }] };
+  let attempts = 0;
+  page.api.call = async (path, body) => {
+    assert.equal(path, 'files/upload_attachment');
+    assert.equal(body.get('entry_id'), '1133056587001000935');
+    if (!attempts++) throw new Error('暂时不可用');
+    return { Attachment: { id: '1133056587001000797', workspace_id: '33056587', entry_id: '1133056587001000935' } };
+  };
+  const error = await page.send(submit);
+  assert.equal(error.type, 'attachmentError');
+  assert.match(error.message, /#1000935 已创建/);
+  assert.equal(page.disposed, false);
+  await page.send(submit);
+  assert.equal(page.writes.length, 1);
+  assert.equal(page.writes[0].id, undefined);
+  assert.doesNotMatch(page.writes[0].description, /tapd-file:/);
+  await page.send({ type: 'retryAttachments' });
+  assert.equal(page.writes.length, 2);
+  assert.equal(page.writes[1].id, '1133056587001000935');
+  assert.match(page.writes[1].description, /^前<a .*href="\/33056587\/attachments\/preview_attachments\/1133056587001000797\/bug_description_attachment">save.db<\/a>后$/);
+  assert.equal(page.disposed, true);
+});
+
+test('a concurrent content change while uploading an attachment is never overwritten', async () => {
+  const page = await editor('edit');
+  const current = page.api.detail;
+  page.api.call = async () => {
+    page.api.detail = async () => ({ ...await current(), title: '他人更新', modified: '1' });
+    return { Attachment: { id: '1133056587001000797', workspace_id: '33056587', entry_id: '1133056587001000935' } };
+  };
+  const error = await page.send({ type: 'save', mode: 'edit',
+    values: { description: '<a href="tapd-file:1">a.log</a>' },
+    files: [{ key: 'tapd-file:1', name: 'a.log', bytes: Uint8Array.of(1).buffer }] });
+  assert.match(error.message, /已被其他人更新/);
+  assert.equal(page.writes.length, 0);
+  assert.equal(page.disposed, false);
+});

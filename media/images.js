@@ -119,47 +119,63 @@ window.addEventListener('message', ({ data: result }) => {
 // the textarea editable without embedding base64 or temporary download URLs.
 const pasted = new Map();
 let pasteSequence = 0;
-const marker = key => `<img src="${key}">`;
+const marker = key => key.startsWith('tapd-file:') ?
+  attachmentMarker(key, pasted.get(key).file.name) : `<img src="${key}">`;
+
+function fileSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
 
 function clearPastedImages() {
-  for (const entry of pasted.values()) URL.revokeObjectURL(entry.url);
+  for (const entry of pasted.values()) if (entry.url) URL.revokeObjectURL(entry.url);
   pasted.clear();
 }
 
 async function pastedFiles(text = '') {
   const files = [];
-  for (const [key, item] of pasted) {
-    if (text.includes(marker(key))) files.push({ key, bytes: await item.file.arrayBuffer() });
+  for (const [key, { file }] of pasted) {
+    if (text.includes(marker(key))) files.push({ key, name: file.name, bytes: await file.arrayBuffer() });
   }
   return files;
 }
 
-function enableImagePaste(control, wrapper) {
+function enableFilePaste(control, wrapper) {
   const tray = el('div', 'pasteTray');
   const caption = el('small', 'muted pasteCaption');
-  const hint = el('div', 'pasteHint', caption, tray);
+  const picker = el('input');
+  picker.type = 'file';
+  picker.multiple = picker.hidden = true;
+  const choose = button('选择文件', () => picker.click(), 'link tiny');
+  const hint = el('div', 'pasteHint', el('div', 'row', caption, choose), picker, tray);
   wrapper.append(hint);
   let lastKeys;
   function refresh() {
-    const keys = [...new Set([...control.value.matchAll(/<img src="(tapd-paste:\d+)">/g)]
-      .map(match => match[1]).filter(key => pasted.has(key)))];
+    const keys = [...new Set([...control.value.matchAll(/tapd-(?:paste|file):\d+/g)]
+      .map(match => match[0]).filter(key => pasted.has(key) && control.value.includes(marker(key))))];
     if (lastKeys === keys.join(',')) return;
     lastKeys = keys.join(',');
     tray.replaceChildren();
     for (const key of keys) {
       const item = pasted.get(key);
       const tag = marker(key);
-      const img = el('img');
-      img.src = item.url;
-      img.alt = '粘贴图片 ' + key.split(':')[1];
-      const thumb = button('', () => zoomImage(img), 'pasteThumb');
-      thumb.title = '点击放大';
-      thumb.append(img);
+      let thumb;
+      if (item.url) {
+        const img = el('img');
+        img.src = item.url;
+        img.alt = '粘贴图片 ' + key.split(':')[1];
+        thumb = button('', () => zoomImage(img), 'pasteThumb');
+        thumb.title = '点击放大';
+        thumb.append(img);
+      } else {
+        thumb = el('span', 'pendingFile', item.file.name + ' · ' + fileSize(item.file.size));
+      }
       const remove = button('移除', () => {
         const start = control.value.indexOf(tag);
         if (start >= 0) control.setRangeText('', start, start + tag.length, 'end');
         if (!control.value.includes(tag)) {
-          URL.revokeObjectURL(item.url);
+          if (item.url) URL.revokeObjectURL(item.url);
           pasted.delete(key);
         }
         control.focus();
@@ -167,40 +183,58 @@ function enableImagePaste(control, wrapper) {
       }, 'link tiny');
       tray.append(el('div', 'pasteItem', thumb, remove));
     }
-    caption.textContent = tray.childElementCount ? '图片将在保存时上传到当前项目，可点击缩略图预览。' :
-      '支持粘贴截图，单张不超过 12 MB。保存时上传。';
+    caption.textContent = tray.childElementCount ? '保存时上传，普通文件会在原位置生成下载链接。' :
+      '可粘贴截图或文件，保存时上传。';
   }
 
-  control.addEventListener('paste', event => {
-    const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith('image/'));
+  function insert(files) {
     if (!files.length) return;
-    event.preventDefault();
-    if (files.some(file => !/^image\/(png|jpeg|gif|bmp)$/.test(file.type))) {
-      showError('请粘贴 PNG、JPEG、GIF 或 BMP 格式的图片。');
-      return;
-    }
-    if (files.some(file => !file.size || file.size > 12 * 1024 * 1024)) {
-      showError('图片为空或超过单张 12 MB 的限制。');
-      return;
+    for (const file of files) {
+      if (file.type.startsWith('image/')) {
+        if (!/^image\/(png|jpeg|gif|bmp)$/.test(file.type)) {
+          showError('请粘贴 PNG、JPEG、GIF 或 BMP 格式的图片。');
+          return;
+        }
+        if (!file.size || file.size > 12 * 1024 * 1024) {
+          showError('图片为空或超过单张 12 MB 的限制。');
+          return;
+        }
+      } else if (!file.size || file.size >= attachmentLimit) {
+        showError('附件为空或超过大小限制，单个附件须小于 250 MB。');
+        return;
+      }
     }
     const before = control.value.slice(0, control.selectionStart);
     const after = control.value.slice(control.selectionEnd);
     if (/<[^<>]*$/.test(before) && /^[^<>]*>/.test(after)) {
-      showError('请将光标移到 HTML 标签外再粘贴图片。');
+      showError('请将光标移到 HTML 标签外再插入文件。');
       return;
     }
     const tags = files.map(file => {
-      const key = 'tapd-paste:' + ++pasteSequence;
-      pasted.set(key, { file, url: URL.createObjectURL(file) });
+      const image = file.type.startsWith('image/');
+      const key = (image ? 'tapd-paste:' : 'tapd-file:') + ++pasteSequence;
+      pasted.set(key, { file, url: image ? URL.createObjectURL(file) : undefined });
       return marker(key);
     }).join('');
     // Chromium's native insertText preserves undo history for a paste.
-    if (document.activeElement !== control || !document.execCommand('insertText', false, tags)) {
+    control.focus();
+    if (!document.execCommand('insertText', false, tags)) {
       control.setRangeText(tags, control.selectionStart, control.selectionEnd, 'end');
     }
     showError('');
     refresh();
+  }
+
+  control.addEventListener('paste', event => {
+    const files = Array.from(event.clipboardData?.files || []);
+    if (!files.length) return;
+    event.preventDefault();
+    insert(files);
   });
+  picker.onchange = () => {
+    insert(Array.from(picker.files));
+    picker.value = '';
+  };
   control.addEventListener('input', refresh);
   refresh();
 }

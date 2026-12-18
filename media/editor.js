@@ -18,6 +18,25 @@ function editorHeader() {
     bug && tool('open', '在 TAPD 中打开', () => post('open')));
 }
 
+function attachmentLink(node) {
+  const href = node.getAttribute('href');
+  const pending = pasted.get(href);
+  if (pending && href.startsWith('tapd-file:')) return el('span', 'pendingFile', pending.file.name + ' · 待上传');
+  const ref = attachmentRef(href, data.project.id);
+  if (!ref) return;
+  const name = node.getAttribute('data-name') || node.textContent.trim() || '下载附件';
+  const size = Number(node.getAttribute('data-size'));
+  const link = el('a', 'attachment', icon('download'), el('span', 'cut', name),
+    size > 0 && Number.isFinite(size) ? el('small', 'muted', fileSize(size)) : null);
+  link.href = ref.href;
+  link.title = '下载附件 · ' + name;
+  link.onclick = event => {
+    event.preventDefault();
+    post('downloadAttachment', { href: ref.href });
+  };
+  return link;
+}
+
 function description(source) {
   resetImages();
   const content = el('div', 'description');
@@ -25,7 +44,7 @@ function description(source) {
     content.append(el('span', 'muted', '暂无描述'));
     return content;
   }
-  // Parse into inert template content. Rebuild only formatting, without attributes or URLs.
+  // Rebuild formatting from inert HTML. Only validated TAPD attachment links become anchors.
   const template = document.createElement('template');
   template.innerHTML = source;
   let index = 0;
@@ -35,7 +54,11 @@ function description(source) {
       const tag = node.localName;
       if (node.nodeType === Node.TEXT_NODE) output.append(node.textContent);
       else if (tag === 'img') output.append(inlineImage(node, ++index));
-      else if (allowed.has(tag)) {
+      else if (tag === 'a') {
+        const link = attachmentLink(node);
+        if (link) output.append(link);
+        else walk(node, output);
+      } else if (allowed.has(tag)) {
         const child = el(tag);
         walk(node, child);
         output.append(child);
@@ -106,7 +129,7 @@ function inputFor(field) {
     }, 'link tiny');
     labelEl.append(toggle);
     wrapper.append(preview);
-    enableImagePaste(control, wrapper);
+    enableFilePaste(control, wrapper);
   }
   return wrapper;
 }
@@ -123,7 +146,12 @@ function edit(mode, index = 0, prior = {}) {
     Object.hasOwn(prior, key) || value !== initial.get(key)));
   if (flow || accepting) {
     const target = flow ? choice('目标状态', data.flows.map(({ to }) => [to, names[to] || to]), spec.to,
-      value => edit(mode, data.flows.findIndex(f => f.to === value), valueMap())) :
+      value => {
+        const next = data.flows.findIndex(f => f.to === value);
+        const values = valueMap();
+        if (data.flows[next].fields.some(field => field.defaultsToReporter)) delete values.current_owner;
+        edit(mode, next, values);
+      }) :
       el('strong', '', names[spec.to] || spec.to);
     form.append(el('div', 'row destination', el('span', 'tag', names[bug.status] || bug.status), icon('next'), target));
   }
@@ -163,7 +191,7 @@ function edit(mode, index = 0, prior = {}) {
     } catch {
       form.inert = save.disabled = cancel.disabled = false;
       status.textContent = '操作人 · ' + nick;
-      showError('无法读取粘贴的图片，请移除后重新粘贴。');
+      showError('无法读取粘贴的文件，请移除后重新粘贴。');
     }
   };
   app.replaceChildren(editorHeader(), el('div', 'intro', el('h1', '', modeNames[mode]),
@@ -179,14 +207,33 @@ function load() {
 window.addEventListener('message', ({ data: message }) => {
   if (message.type === 'loaded') {
     data = message;
-    if (data.mode === 'detail') detail();
-    else edit(data.mode);
+    if (data.mode === 'detail') {
+      detail();
+      window.scrollTo(0, 0);
+    } else edit(data.mode);
   } else if (message.type === 'members') {
     receiveMembers(message);
+  } else if (message.type === 'attachmentError') {
+    resetImages();
+    clearPastedImages();
+    const status = el('p', 'muted');
+    status.setAttribute('role', 'status');
+    const retry = button('重试附件', () => {
+      retry.disabled = true;
+      post('retryAttachments');
+    }, 'primary', 'refresh');
+    app.replaceChildren(el('div', 'empty', alertBox, status, retry,
+      button('在 TAPD 中查看', () => post('open'), 'secondary', 'open')));
+    showError(message.message);
   } else if (message.type === 'progress') {
     const status = app.querySelector('[role=status]');
     if (status) status.textContent = message.text;
   } else if (message.type === 'error') {
+    if (message.saved) {
+      data = undefined;
+      resetImages();
+      clearPastedImages();
+    }
     if (!data) app.replaceChildren(el('div', 'empty', alertBox, button('重新加载', load, 'secondary', 'refresh')));
     const form = app.querySelector('form');
     if (form) {

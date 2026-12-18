@@ -148,4 +148,4 @@ async function previewImage(api, project, source, signal) {
   }
 }
 
-module.exports = { previewImage, openImageUrl, uploadPastedImages };
+module.exports = { previewImage, openImageUrl, uploadPastedImages, fileUrl };

@@ -10,6 +10,10 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .description pre,.description table { overflow: auto; white-space: pre-wrap; max-width: 100%; }
 .description td,.description th { border: 1px solid var(--line); padding: 4px; }
+.attachment { display: inline-flex; gap: 5px; align-items: center; max-width: 100%; vertical-align: middle; margin-right: 6px; color: var(--link); }
+.attachment:hover { text-decoration: underline; }
+.attachment small { flex: none; }
+.pendingFile { max-width: 100%; padding: 4px 8px; background: var(--soft); border-radius: 4px; overflow-wrap: anywhere; }
 .inlineImage { display: block; margin: 10px 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
 .imageBar { padding: 6px 10px; min-height: 35px; color: var(--muted); font-size: 12px; white-space: normal; flex-wrap: wrap; }
 .imageBar .grow { min-width: 85px; }
@@ -30,7 +34,7 @@ label { display: flex; justify-content: space-between; min-height: 24px; align-i
 textarea { resize: vertical; display: block; min-height: 76px; }
 .pasteCaption { display: block; margin-top: 5px; font-size: 12px; }
 .pasteTray { display: flex; flex-wrap: wrap; gap: 10px; }
-.pasteItem { margin-top: 6px; display: grid; justify-items: center; gap: 3px; }
+.pasteItem { margin-top: 6px; display: grid; justify-items: center; gap: 3px; max-width: 100%; }
 .pasteThumb { padding: 2px; border: 1px solid var(--line); cursor: zoom-in; }
 .pasteThumb img { width: 88px; height: 54px; object-fit: contain; }
 textarea[hidden] ~ .pasteHint { display: none; }

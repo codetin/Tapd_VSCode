@@ -12,6 +12,7 @@ function el(tag, className = '', ...children) {
 }
 
 const paths = {
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   bug: 'M6 10a6 6 0 0 1 12 0v5a6 6 0 0 1-12 0zM8.5 5 6 2.5M15.5 5 18 2.5M6 10h12M2 7l4 3m12 0 4-3M2 14h4m12 0h4M3 21l4-3m10 0 4 3M9.5 15l1.8 1.8 3.4-3.6',
   copy: 'M9 9h11v12H9zM15 6V3H4v12h2', add: 'M12 5v14M5 12h14',
   exit: 'M10 4H4v16h6M10 12h11M16 7l5 5-5 5', open: 'M10 5H4v15h15v-6M14 4h6v6M20 4l-10 10',
