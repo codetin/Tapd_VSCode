@@ -166,6 +166,36 @@ test('reject invalid edges and missing values while allowing configured custom f
   assert.equal(update.is_validate_workflow_access, '1');
 });
 
+test('every transition exposes the original rich description and only writes it when edited', () => {
+  const html = '<p>原文<img src="/tfl/step.png"></p>\r\n<a data-name="a.log" href="/a">a.log</a>';
+  for (const to of ['resolved', 'closed', 'custom_done']) {
+    const flow = { ...model, mode: 'flow', bug: { ...bug, description: html },
+      rules: [{ from: bug.status, to, fields: [] }] };
+    const desc = buildForm(flow, to).fields.find(field => field.key === 'description');
+    assert.equal(desc.type, 'textarea');
+    assert.equal(desc.value, html);
+    assert.equal(desc.required, false);
+    assert.ok(!Object.hasOwn(changesFor(flow, to, {}), 'description'));
+    const edited = html + '<p><b>已验证</b></p>';
+    const saved = changesFor(flow, to, { description: edited });
+    assert.equal(saved.id, id);
+    assert.equal(saved.status, to);
+    assert.equal(saved.description, edited);
+  }
+});
+
+test('a workflow description default cannot replace existing content or remove required checks', () => {
+  const flow = { ...model, mode: 'flow', rules: [{ from: bug.status, to: 'done', fields: [
+    { FieldName: 'description', Notnull: 'yes', DefaultValue: [{ Type: 'default_value', Value: '模板' }] }
+  ] }] };
+  const fields = buildForm(flow, 'done').fields.filter(field => field.key === 'description');
+  assert.equal(fields.length, 1);
+  assert.equal(fields[0].value, bug.description);
+  assert.equal(fields[0].required, true);
+  assert.throws(() => changesFor(flow, 'done', { description: '' }), /详细描述/);
+  assert.equal(changesFor(flow, 'done', {}).description, bug.description);
+});
+
 test('resolving a bug defaults to its reporter, even when the workflow suggests a different owner', () => {
   for (const to of ['resolved', 'custom_resolved']) {
     const source = { ...model, mode: 'flow', names: { [to]: to === 'resolved' ? '待验证' : '已解决' },

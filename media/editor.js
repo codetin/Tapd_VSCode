@@ -40,32 +40,8 @@ function attachmentLink(node) {
 function description(source) {
   resetImages();
   const content = el('div', 'description');
-  if (!source) {
-    content.append(el('span', 'muted', '暂无描述'));
-    return content;
-  }
-  // Rebuild formatting from inert HTML. Only validated TAPD attachment links become anchors.
-  const template = document.createElement('template');
-  template.innerHTML = source;
-  let index = 0;
-  const allowed = new Set('p div span ul ol li pre code b i strong em br hr blockquote h1 h2 h3 h4 table tr td th tbody thead s u'.split(' '));
-  function walk(parent, output) {
-    for (const node of parent.childNodes) {
-      const tag = node.localName;
-      if (node.nodeType === Node.TEXT_NODE) output.append(node.textContent);
-      else if (tag === 'img') output.append(inlineImage(node, ++index));
-      else if (tag === 'a') {
-        const link = attachmentLink(node);
-        if (link) output.append(link);
-        else walk(node, output);
-      } else if (allowed.has(tag)) {
-        const child = el(tag);
-        walk(node, child);
-        output.append(child);
-      } else if (!['script', 'style', 'iframe', 'object', 'svg'].includes(tag)) walk(node, output);
-    }
-  }
-  walk(template.content, content);
+  if (source) content.append(renderDescription(source));
+  else content.append(el('span', 'muted', '暂无描述'));
   return content;
 }
 
@@ -115,20 +91,6 @@ function inputFor(field) {
   }
   if (key === 'description') {
     control.placeholder = '填写复现步骤、实际结果和期望结果，支持 HTML';
-    const preview = el('div');
-    preview.hidden = true;
-    const toggle = button('预览', () => {
-      preview.hidden = !preview.hidden;
-      control.hidden = !preview.hidden;
-      toggle.textContent = preview.hidden ? '预览' : '编辑原文';
-      if (!preview.hidden) preview.replaceChildren(description(control.value));
-      else {
-        resetImages();
-        preview.replaceChildren();
-      }
-    }, 'link tiny');
-    labelEl.append(toggle);
-    wrapper.append(preview);
     enableFilePaste(control, wrapper);
   }
   return wrapper;

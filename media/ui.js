@@ -12,6 +12,15 @@ function el(tag, className = '', ...children) {
 }
 
 const paths = {
+  bold: 'M6 4h7a4 4 0 0 1 0 8H6zM6 12h8a4 4 0 0 1 0 8H6z',
+  italic: 'M10 4h10M4 20h10M15 4 9 20',
+  underline: 'M6 4v7a6 6 0 0 0 12 0V4M4 21h16',
+  strikeThrough: 'M18 6c-1-2-3-3-6-3-6 0-8 5-4 7M3 12h18M16 14c5 4-1 9-7 6-2 0-3-1-4-3',
+  insertUnorderedList: 'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',
+  insertOrderedList: 'M10 6h11M10 12h11M10 18h11M3 5l2-1v5M3 15q3-3 3 0l-3 4h3',
+  removeFormat: 'M5 5h15M13 5 7 20M14 14l6 6m0-6-6 6',
+  attach: 'M20 11 11 20a6 6 0 0 1-8-8L13 2a4 4 0 0 1 6 6L9 18a2 2 0 0 1-3-3l9-9',
+  remove: 'm6 6 12 12M6 18 18 6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   bug: 'M6 10a6 6 0 0 1 12 0v5a6 6 0 0 1-12 0zM8.5 5 6 2.5M15.5 5 18 2.5M6 10h12M2 7l4 3m12 0 4-3M2 14h4m12 0h4M3 21l4-3m10 0 4 3M9.5 15l1.8 1.8 3.4-3.6',
   copy: 'M9 9h11v12H9zM15 6V3H4v12h2', add: 'M12 5v14M5 12h14',

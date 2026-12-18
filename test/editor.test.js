@@ -73,6 +73,30 @@ test('edit, accept and terminal transition reload fresh detail and actions in th
   assert.equal(page.disposed, false);
 });
 
+test('a terminal transition saves formatted text and an attachment together and refreshes the same panel', async () => {
+  const page = await editor('flow');
+  const original = '<p>复现步骤<img src="/tfl/step.png"></p>';
+  const started = await page.send({ type: 'save', mode: 'flow', target: 'in_progress', values: { description: original } });
+  assert.equal(started.flows[0].fields.find(f => f.key === 'description').value, original);
+  page.api.call = async (path, body) => {
+    assert.equal(path, 'files/upload_attachment');
+    assert.equal(body.get('entry_id'), started.bug.id);
+    return { Attachment: { id: '1133056587001000797', workspace_id: '33056587', entry_id: started.bug.id } };
+  };
+  const closed = await page.send({ type: 'save', mode: 'flow', target: 'closed',
+    values: { description: original + '<p><strong>已验证</strong><a href="tapd-file:1">save.db</a></p>' },
+    files: [{ key: 'tapd-file:1', name: 'save.db', bytes: Uint8Array.of(42).buffer }] });
+  assert.equal(page.writes.length, 2);
+  const saved = page.writes[1];
+  assert.equal(saved.status, 'closed');
+  assert.ok(saved.description.startsWith(original + '<p><strong>已验证</strong>'));
+  assert.match(saved.description, /1133056587001000797\/bug_description_attachment">save.db<\/a><\/p>$/);
+  assert.doesNotMatch(saved.description, /tapd-file:/);
+  assert.equal(closed.bug.description, saved.description);
+  assert.equal(closed.edit.fields.find(f => f.key === 'description').value, saved.description);
+  assert.equal(page.disposed, false);
+});
+
 test('failed refresh after a successful write only allows a read retry', async () => {
   const page = await editor('flow');
   const read = page.api.detail;

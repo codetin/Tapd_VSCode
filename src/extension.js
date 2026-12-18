@@ -24,6 +24,7 @@ function render(root, webview, name) {
     <script nonce="${nonce}" src="${asset('ui.js')}"></script>
     ${name === 'editor' ? `<script nonce="${nonce}" src="${asset('attachments.js')}"></script>
     <script nonce="${nonce}" src="${asset('images.js')}"></script>
+    <script nonce="${nonce}" src="${asset('richtext.js')}"></script>
     <script nonce="${nonce}" src="${asset('people.js')}"></script>` : ''}
     <script nonce="${nonce}" src="${asset(name + '.js')}"></script>
     </body></html>`;

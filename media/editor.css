@@ -14,6 +14,28 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .attachment:hover { text-decoration: underline; }
 .attachment small { flex: none; }
 .pendingFile { max-width: 100%; padding: 4px 8px; background: var(--soft); border-radius: 4px; overflow-wrap: anywhere; }
+.richBox { border: 1px solid var(--vscode-input-border,var(--line)); border-radius: 5px; overflow: hidden; }
+.richBox:focus-within { border-color: var(--vscode-focusBorder); }
+.richTools { gap: 2px; padding: 4px 7px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.richTools .tool[aria-pressed=true] { color: var(--link); background: var(--soft); }
+.richTools .tool:nth-child(5) { margin-left: 6px; }
+.richTools .tool:first-child svg { stroke-width: 2.8; }
+.richText {
+  padding: 10px 12px; min-height: 170px; max-height: max(230px, 52vh); overflow: auto; resize: vertical;
+  background: var(--vscode-input-background); color: var(--vscode-input-foreground); outline: none;
+}
+.richText:empty::before { content: attr(data-placeholder); color: var(--vscode-input-placeholderForeground); pointer-events: none; }
+.description a[data-text-link] { color: var(--link); text-decoration: underline; }
+.richMedia { display: inline-flex; max-width: 100%; align-items: center; vertical-align: middle; border-radius: 4px; }
+.richMedia:hover { background: var(--soft); }
+/* Keep media atomic and inline so Chromium selects the image itself on delete. */
+.richMedia.richImage { position: relative; width: 100%; margin: 9px 0; }
+.richMedia .inlineImage { width: 100%; margin: 0; background: var(--vscode-editor-background); }
+.richImage .imageBar:first-child { padding-right: 36px; }
+.richMedia .tool { padding: 2px; color: var(--muted); }
+.richImage > .tool { position: absolute; right: 6px; top: 6px; background: var(--vscode-editor-background); border-color: var(--line); }
+.richMedia .tool:hover { color: var(--vscode-errorForeground); }
+#field-description { font-family: var(--vscode-editor-font-family); }
 .inlineImage { display: block; margin: 10px 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
 .imageBar { padding: 6px 10px; min-height: 35px; color: var(--muted); font-size: 12px; white-space: normal; flex-wrap: wrap; }
 .imageBar .grow { min-width: 85px; }

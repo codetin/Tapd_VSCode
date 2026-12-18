@@ -148,6 +148,7 @@ function enableFilePaste(control, wrapper) {
   picker.type = 'file';
   picker.multiple = picker.hidden = true;
   const choose = button('选择文件', () => picker.click(), 'link tiny');
+  const rich = richEditor(control, wrapper, button('插入文件', () => picker.click(), 'link tiny', 'attach'));
   const hint = el('div', 'pasteHint', el('div', 'row', caption, choose), picker, tray);
   wrapper.append(hint);
   let lastKeys;
@@ -206,7 +207,7 @@ function enableFilePaste(control, wrapper) {
     }
     const before = control.value.slice(0, control.selectionStart);
     const after = control.value.slice(control.selectionEnd);
-    if (/<[^<>]*$/.test(before) && /^[^<>]*>/.test(after)) {
+    if (!control.hidden && /<[^<>]*$/.test(before) && /^[^<>]*>/.test(after)) {
       showError('请将光标移到 HTML 标签外再插入文件。');
       return;
     }
@@ -216,6 +217,11 @@ function enableFilePaste(control, wrapper) {
       pasted.set(key, { file, url: image ? URL.createObjectURL(file) : undefined });
       return marker(key);
     }).join('');
+    if (control.hidden) {
+      rich.insert(tags);
+      showError('');
+      return;
+    }
     // Chromium's native insertText preserves undo history for a paste.
     control.focus();
     if (!document.execCommand('insertText', false, tags)) {
@@ -225,7 +231,7 @@ function enableFilePaste(control, wrapper) {
     refresh();
   }
 
-  control.addEventListener('paste', event => {
+  wrapper.addEventListener('paste', event => {
     const files = Array.from(event.clipboardData?.files || []);
     if (!files.length) return;
     event.preventDefault();

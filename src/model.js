@@ -113,6 +113,13 @@ function buildForm({ mode, bug = {}, fields = {}, rules, names, nick }, target) 
     owner.defaultsToReporter = true;
   }
   if (flowing && rule.to === 'resolved' && !specs.has('resolution')) add('resolution');
+  if (mode === 'flow') {
+    // A workflow may omit the description or give it a default. Always start
+    // from the actual bug, retaining any required-field flag from the rule.
+    if (!specs.has('description')) add('description');
+    const description = specs.get('description');
+    description.value = description.original;
+  }
   if (!flowing) {
     for (const key of new Set([...Object.keys(labels), ...Object.keys(fields).filter(k => /^custom_(plan_)?field_/.test(k))])) {
       if (!specs.has(key) && (fields[key] || key === 'cc')) {
