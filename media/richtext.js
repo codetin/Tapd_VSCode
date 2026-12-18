@@ -106,6 +106,23 @@ function serializeDescription(root, media) {
   return template.innerHTML.replace(/<!--tapd-media:(\d+)-->/g, (_, key) => media.get(key).html);
 }
 
+function pasteDescription(event, insert) {
+  const clipboard = event.clipboardData;
+  if (!clipboard || clipboard.files.length) return; // The wrapper handles files.
+  const html = clipboard.getData('text/html');
+  // VS Code can dispatch paste via execCommand('paste'). A nested insertText
+  // then fails. Leave plain text to Chromium, including selection and undo.
+  if (!html) return;
+  event.preventDefault();
+  if (insert(html)) return;
+
+  // Some sources advertise HTML but only supply metadata or stripped tags.
+  // Their plain-text alternative must stay literal even if it looks like HTML.
+  const text = clipboard.getData('text/plain');
+  if (text) insert(text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replace(/\r\n?|\n/g, '<br>'));
+}
+
 function richEditor(control, wrapper, choose) {
   const media = new Map();
   const root = el('div', 'description richText');
@@ -194,7 +211,7 @@ function richEditor(control, wrapper, choose) {
   function insert(source) {
     const safe = el('div');
     safe.append(renderDescription(source, register));
-    if (!safe.childNodes.length) return;
+    if (!safe.textContent.trim() && !safe.querySelector('[data-media], hr, table')) return false;
     remember();
     restore();
     // Only sanitized formatting and empty media placeholders enter the live document.
@@ -211,6 +228,7 @@ function richEditor(control, wrapper, choose) {
       sync();
     }
     remember();
+    return true;
   }
 
   const tools = [
@@ -257,14 +275,7 @@ function richEditor(control, wrapper, choose) {
     event.clipboardData.setData('text/plain', fragment.textContent);
     if (event.type === 'cut') document.execCommand('delete');
   };
-  root.onpaste = event => {
-    const clipboard = event.clipboardData;
-    if (clipboard?.files.length) return; // File handling is shared with source mode.
-    event.preventDefault();
-    const html = clipboard?.getData('text/html');
-    if (html) insert(html);
-    else document.execCommand('insertText', false, clipboard?.getData('text/plain') || '');
-  };
+  root.onpaste = event => pasteDescription(event, insert);
 
   const toggle = button('HTML 源码', () => {
     const visual = !control.hidden;
@@ -288,3 +299,5 @@ function richEditor(control, wrapper, choose) {
   render();
   return { insert };
 }
+
+if (typeof module !== 'undefined') module.exports = { pasteDescription };
