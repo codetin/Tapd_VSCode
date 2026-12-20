@@ -30,6 +30,7 @@ const paths = {
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   edit: 'm4 16 12-12 4 4L8 20l-5 1zM14 6l4 4M13 21h8', accept: 'm4 12 5 5L20 6',
   flow: 'M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4',
+  transfer: 'M20 12H4m0 0 7-7m-7 7 7 7',
   refresh: 'M20 4v6h-6M4 20v-6h6M5 8a8 8 0 0 1 15 2M4 14a8 8 0 0 0 15 2',
   key: 'M12 8a6 6 0 1 1 4 5.7L13 17h-3v3H4v-4l8.5-8M17 6.5l1 1',
   flag: 'M5 22V3c5-4 9 4 15 0v10c-6 4-10-4-15 0'

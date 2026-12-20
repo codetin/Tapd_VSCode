@@ -58,7 +58,7 @@ function detail() {
     el('div', 'row', el('span', 'tag', names[bug.status] || bug.status), el('span', 'muted', bug.created)),
     el('h1', '', bug.title), el('div', 'row controls', action('edit', 'edit'),
       data.accept && action('accept', 'accept', true), data.flows.length ? action('flow', 'flow', !data.accept) : null,
-      data.transfer && action('transfer', 'flow'))),
+      data.transfer && action('transfer', 'transfer'))),
     el('dl', '', ...facts.map(([label, value]) => el('div', '', el('dt', 'muted', label), el('dd', '', value || '—')))),
     el('h2', '', '详细描述'), description(bug.description), alertBox);
   showError(warnings.join('\n'));
