@@ -38,7 +38,8 @@ function bugRow(bug) {
   const actions = el('div', 'row actions',
     tool('edit', '编辑缺陷', () => run('edit')),
     tool('accept', '接受缺陷', () => run('accept')),
-    tool('flow', '流转缺陷', () => run('flow')));
+    tool('flow', '流转缺陷', () => run('flow')),
+    tool('flow', '转交处理', () => run('transfer')));
   const badge = el('span', 'tag cut', state.statuses[bug.status] || bug.status);
   const owner = el('span', 'row grow cut', icon('user'), el('span', 'cut', bug.owner.replace(/;+$/, '') || '未分配'));
   owner.title = bug.owner;

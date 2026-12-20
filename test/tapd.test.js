@@ -143,6 +143,19 @@ test('edit only sends changed fields and preserves description and owner', () =>
   assert.deepEqual(field.options[1], ['紧急', '紧急']);
 });
 
+test('transfer changes only the handler and keeps the current workflow status', () => {
+  const transfer = { ...model, mode: 'transfer', bug: { ...bug, status: 'in_progress', current_owner: '张三;' } };
+  const form = buildForm(transfer);
+  assert.deepEqual(form.fields.map(field => field.key), ['current_owner']);
+  const changes = changesFor(transfer, null, { current_owner: '王五' });
+  assert.equal(changes.current_owner, '王五');
+  assert.equal(changes.status, undefined);
+  assert.equal(changes.is_validate_workflow_transition, undefined);
+  assert.equal(changes.id, bug.id);
+  assert.throws(() => changesFor(transfer, null, { current_owner: ' ' }), /处理人/);
+  assert.throws(() => changesFor(transfer, null, { current_owner: '张三;' }), /没有/);
+});
+
 test('accept uses bound owner, developer and reporter fallback, enables workflow validation', () => {
   const changes = changesFor({ ...model, mode: 'accept' }, 'closed', { current_owner: '其他人' });
   assert.equal(changes.current_owner, model.nick);

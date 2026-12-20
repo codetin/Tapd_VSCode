@@ -91,6 +91,7 @@ function fieldSpec(key, fields, bug, rule, nick, accepting) {
 function buildForm({ mode, bug = {}, fields = {}, rules, names, nick }, target) {
   const creating = mode === 'create';
   const flowing = mode === 'accept' || mode === 'flow';
+  const transferring = mode === 'transfer';
   const paths = rules.filter(r => r.from === bug.status && r.to !== r.from);
   const accept = paths.find(r => r.to === 'in_progress') ||
     paths.find(r => /^(接受|已接受|接受处理|接受\/处理|处理中)$/.test(names[r.to]));
@@ -105,7 +106,8 @@ function buildForm({ mode, bug = {}, fields = {}, rules, names, nick }, target) 
     if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(key) || protectedKeys.has(key) || key.startsWith('is_')) return;
     specs.set(key, fieldSpec(key, fields, bug, config, nick, mode === 'accept'));
   }
-  for (const key of flowing ? ['current_owner'] : common) add(key);
+  for (const key of flowing || transferring ? ['current_owner'] : common) add(key);
+  if (transferring) specs.get('current_owner').required = true;
   for (const field of rule?.fields || []) if (field.FieldName) add(field.FieldName, field);
   if (mode === 'flow' && (rule.to === 'resolved' || names?.[rule.to]?.trim() === '已解决') && bug.reporter?.trim()) {
     const owner = specs.get('current_owner');
@@ -120,7 +122,7 @@ function buildForm({ mode, bug = {}, fields = {}, rules, names, nick }, target) 
     const description = specs.get('description');
     description.value = description.original;
   }
-  if (!flowing) {
+  if (!flowing && !transferring) {
     for (const key of new Set([...Object.keys(labels), ...Object.keys(fields).filter(k => /^custom_(plan_)?field_/.test(k))])) {
       if (!specs.has(key) && (fields[key] || key === 'cc')) {
         add(key);

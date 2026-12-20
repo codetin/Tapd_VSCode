@@ -32,10 +32,11 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     model = { bug, nick, mode, rules, names, fields: fields || {} };
     const paths = rules.filter(r => r.from === bug.status && r.to !== r.from);
     const targets = [...new Set(paths.map(r => r.to))];
-    let accept;
+    let accept, transfer;
     if (id) {
       try { accept = buildForm({ ...model, mode: 'accept' }); }
       catch (error) { if (mode === 'accept') warnings.push(error.message); }
+      transfer = buildForm({ ...model, mode: 'transfer' });
       if (mode === 'accept' && !accept) mode = 'flow';
       if (mode === 'flow' && !targets.length) {
         mode = 'detail';
@@ -43,7 +44,7 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
       }
     }
     send({
-      type: 'loaded', project, nick, mode, names, warnings, accept,
+      type: 'loaded', project, nick, mode, names, warnings, accept, transfer,
       bug: id ? { ...bugSummary(bug, fields), description: bug.description, created: bug.created } : undefined,
       edit: buildForm({ ...model, mode: id ? 'edit' : 'create' }),
       flows: targets.map(to => buildForm({ ...model, mode: 'flow' }, to))
@@ -99,7 +100,7 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   }
 
   async function save(message) {
-    const allowed = id ? ['edit', 'flow', 'accept'] : ['create'];
+    const allowed = id ? ['edit', 'flow', 'accept', 'transfer'] : ['create'];
     if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
     const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
     const items = collectAttachments(changes.description, message.files);

@@ -65,11 +65,15 @@ test('edit, accept and terminal transition reload fresh detail and actions in th
   assert.equal(accepted.bug.owner, '我');
   assert.equal(accepted.accept, undefined);
   assert.deepEqual(accepted.flows.map(f => f.to), ['closed']);
+  assert.deepEqual(accepted.transfer.fields.map(field => field.key), ['current_owner']);
+  const transferred = await page.send({ type: 'save', mode: 'transfer', values: { current_owner: '其他人' } });
+  assert.equal(transferred.bug.owner, '其他人');
+  assert.equal(page.writes.at(-1).status, undefined);
   const closed = await page.send({ type: 'save', mode: 'flow', target: 'closed', values: {} });
   assert.equal(closed.mode, 'detail');
   assert.equal(closed.bug.status, 'closed');
   assert.deepEqual(closed.flows, []);
-  assert.equal(page.refreshes, 3);
+  assert.equal(page.refreshes, 4);
   assert.equal(page.disposed, false);
 });
 

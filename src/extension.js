@@ -86,7 +86,7 @@ class Explorer {
     if (type === 'create') return this.editor(type);
     if (!this.bugs.has(id)) return;
     if (type === 'copy') return copy(id);
-    if (['detail', 'edit', 'accept', 'flow'].includes(type)) this.editor(type, id);
+    if (['detail', 'edit', 'accept', 'flow', 'transfer'].includes(type)) this.editor(type, id);
   }
 
   sync() {

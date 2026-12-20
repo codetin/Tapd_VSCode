@@ -3,7 +3,8 @@
 let data;
 const alertBox = el('div', 'error');
 alertBox.setAttribute('role', 'alert');
-const modeNames = { create: '新建缺陷', edit: '编辑缺陷', flow: '流转缺陷', accept: '接受缺陷' };
+const modeNames = { create: '新建缺陷', edit: '编辑缺陷', flow: '流转缺陷', accept: '接受缺陷', transfer: '转交处理' };
+const transferTarget = '__transfer__';
 
 function showError(message) {
   alertBox.hidden = !message;
@@ -56,7 +57,8 @@ function detail() {
   app.replaceChildren(editorHeader(), el('section', 'intro',
     el('div', 'row', el('span', 'tag', names[bug.status] || bug.status), el('span', 'muted', bug.created)),
     el('h1', '', bug.title), el('div', 'row controls', action('edit', 'edit'),
-      data.accept && action('accept', 'accept', true), data.flows.length ? action('flow', 'flow', !data.accept) : null)),
+      data.accept && action('accept', 'accept', true), data.flows.length ? action('flow', 'flow', !data.accept) : null,
+      data.transfer && action('transfer', 'flow'))),
     el('dl', '', ...facts.map(([label, value]) => el('div', '', el('dt', 'muted', label), el('dd', '', value || '—')))),
     el('h2', '', '详细描述'), description(bug.description), alertBox);
   showError(warnings.join('\n'));
@@ -99,22 +101,28 @@ function inputFor(field) {
 function edit(mode, index = 0, prior = {}) {
   resetImages();
   const { bug, nick, names, warnings } = data;
-  const flow = mode === 'flow', accepting = mode === 'accept';
-  const spec = flow ? data.flows[index] : accepting ? data.accept : data.edit;
+  const flow = mode === 'flow', accepting = mode === 'accept', transferring = mode === 'transfer';
+  const spec = flow ? data.flows[index] : accepting ? data.accept : transferring ? data.transfer : data.edit;
   const form = el('form');
   // Browser controls normalize dates and line endings. Never resubmit untouched fields.
   const initial = new Map();
   const valueMap = () => Object.fromEntries([...new FormData(form)].filter(([key, value]) =>
     Object.hasOwn(prior, key) || value !== initial.get(key)));
-  if (flow || accepting) {
-    const target = flow ? choice('目标状态', data.flows.map(({ to }) => [to, names[to] || to]), spec.to,
+  if (flow || accepting || transferring) {
+    const targets = data.flows.map(({ to }) => [to, names[to] || to]);
+    if (flow && data.transfer) targets.push([transferTarget, '转交处理']);
+    const target = flow ? choice('目标状态', targets, spec.to,
       value => {
+        if (value === transferTarget) {
+          edit('transfer', 0, valueMap());
+          return;
+        }
         const next = data.flows.findIndex(f => f.to === value);
         const values = valueMap();
         if (data.flows[next].fields.some(field => field.defaultsToReporter)) delete values.current_owner;
         edit(mode, next, values);
-      }) :
-      el('strong', '', names[spec.to] || spec.to);
+      }) : accepting ? el('strong', '', names[spec.to] || spec.to) :
+      el('strong', '', '转交处理');
     form.append(el('div', 'row destination', el('span', 'tag', names[bug.status] || bug.status), icon('next'), target));
   }
   const main = el('div', 'fields'), extra = el('div', 'fields');
@@ -133,7 +141,7 @@ function edit(mode, index = 0, prior = {}) {
   if (extra.childElementCount) form.append(el('details', '', el('summary', '', '更多字段'), extra));
 
   const cancel = button('取消', () => bug ? detail() : post('close'), 'secondary');
-  const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受' })[mode]);
+  const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受', transfer: '确认转交' })[mode]);
   save.type = 'submit';
   const status = el('span', 'grow cut muted', '操作人 · ' + nick);
   status.setAttribute('role', 'status');
