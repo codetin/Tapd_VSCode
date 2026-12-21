@@ -10,6 +10,14 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .description pre,.description table { overflow: auto; white-space: pre-wrap; max-width: 100%; }
 .description td,.description th { border: 1px solid var(--line); padding: 4px; }
+.comments { margin-top: 30px; }
+.commentHeading { margin-bottom: 12px; }
+.commentHeading h2 { margin: 0; }
+.commentEmpty { padding: 18px 0; border-top: 1px solid var(--line); }
+.comment { padding: 14px 0 18px; border-top: 1px solid var(--line); }
+.commentMeta { gap: 10px; }
+.commentTitle { margin-top: 5px; font-size: 12px; }
+.comment .description { margin-top: 9px; }
 .attachment { display: inline-flex; gap: 5px; align-items: center; max-width: 100%; vertical-align: middle; margin-right: 6px; color: var(--link); }
 .attachment:hover { text-decoration: underline; }
 .attachment small { flex: none; }

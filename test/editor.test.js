@@ -13,6 +13,7 @@ const mount = compileFunction(readFileSync(filename, 'utf8'), ['module', 'requir
 
 async function editor(mode) {
   const messages = [], writes = [];
+  const comments = [];
   let record = { id: '1133056587001000935', title: '原内容', status: 'new', modified: '0' };
   let receive, dispose, disposed = false, refreshes = 0;
   const panel = {
@@ -38,6 +39,13 @@ async function editor(mode) {
       ];
     },
     async detail() { return record; },
+    async comments() { return comments; },
+    async addComment(project, entryId, description, author) {
+      const comment = { id: '1133056587001000999', entry_id: entryId, workspace_id: project,
+        description, author, created: '2026-12-21 12:00:00' };
+      comments.push(comment);
+      return comment;
+    },
     async save(project, changes) {
       writes.push(changes);
       record = { ...record, ...changes, modified: String(writes.length) };
@@ -51,7 +59,7 @@ async function editor(mode) {
   });
   const send = async message => { await receive(message); return messages.at(-1); };
   await send({ type: 'ready' });
-  return { api, writes, send, get disposed() { return disposed; }, get refreshes() { return refreshes; } };
+  return { api, writes, comments, send, get disposed() { return disposed; }, get refreshes() { return refreshes; } };
 }
 
 test('edit, accept and terminal transition reload fresh detail and actions in the same panel', async () => {
@@ -178,5 +186,38 @@ test('a concurrent content change while uploading an attachment is never overwri
     files: [{ key: 'tapd-file:1', name: 'a.log', bytes: Uint8Array.of(1).buffer }] });
   assert.match(error.message, /已被其他人更新/);
   assert.equal(page.writes.length, 0);
+  assert.equal(page.disposed, false);
+});
+
+test('adds a rich comment with an image and attachment, then returns to refreshed detail', async () => {
+  const page = await editor('comment');
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvYAAAAAElFTkSuQmCC', 'base64');
+  page.api.call = async (path, body) => {
+    if (path === 'files/upload_image') {
+      assert.equal(body.get('workspace_id'), '33056587');
+      return { image_src: 'https://www.tapd.cn/tfl/comment.png', workspace_id: '33056587' };
+    }
+    assert.equal(path, 'files/upload_attachment');
+    assert.equal(body.get('entry_id'), '1133056587001000935');
+    return { Attachment: { id: '1133056587001000998', workspace_id: '33056587', entry_id: '1133056587001000935' } };
+  };
+  const result = await page.send({ type: 'save', mode: 'comment', values: {
+    description: '<p>评论内容<img src="tapd-paste:1"><a href="tapd-file:2">日志.txt</a></p>'
+  }, files: [
+    { key: 'tapd-paste:1', bytes: image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength) },
+    { key: 'tapd-file:2', name: '日志.txt', bytes: Uint8Array.of(1, 2, 3).buffer }
+  ] });
+  assert.equal(result.mode, 'detail');
+  assert.equal(page.comments.length, 1);
+  assert.doesNotMatch(page.comments[0].description, /tapd-(?:paste|file):/);
+  assert.match(page.comments[0].description, /<img src="\/tfl\/comment\.png">/);
+  assert.match(page.comments[0].description, /1133056587001000998\/bug_description_attachment/);
+});
+
+test('empty comments remain retryable and do not call the comment API', async () => {
+  const page = await editor('comment');
+  const error = await page.send({ type: 'save', mode: 'comment', values: { description: '  ' } });
+  assert.match(error.message, /请填写评论内容/);
+  assert.equal(page.comments.length, 0);
   assert.equal(page.disposed, false);
 });

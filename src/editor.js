@@ -23,10 +23,12 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
       warnings.push(error.message);
       return fallback;
     });
-    const [bug, fields, raw] = await Promise.all([
+    const commentsRequest = id && typeof api.comments === 'function' ? api.comments(project.id, id) : Promise.resolve([]);
+    const [bug, fields, raw, comments] = await Promise.all([
       id ? api.detail(project.id, id) : {},
       optional(api.fields(project.id), {}),
-      optional(api.transitions(project.id), [])
+      optional(api.transitions(project.id), []),
+      id ? optional(commentsRequest, []) : []
     ]);
     const rules = transitions(raw);
     model = { bug, nick, mode, rules, names, fields: fields || {} };
@@ -46,6 +48,7 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     send({
       type: 'loaded', project, nick, mode, names, warnings, accept, transfer,
       bug: id ? { ...bugSummary(bug, fields), description: bug.description, created: bug.created } : undefined,
+      comments: id ? comments : [],
       edit: buildForm({ ...model, mode: id ? 'edit' : 'create' }),
       flows: targets.map(to => buildForm({ ...model, mode: 'flow' }, to))
     });
@@ -100,8 +103,9 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   }
 
   async function save(message) {
-    const allowed = id ? ['edit', 'flow', 'accept', 'transfer'] : ['create'];
+    const allowed = id ? ['edit', 'flow', 'accept', 'transfer', 'comment'] : ['create'];
     if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
+    if (message.mode === 'comment') return saveComment(message);
     const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
     const items = collectAttachments(changes.description, message.files);
     if (id) await checkCurrent();
@@ -147,6 +151,41 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
       return;
     }
     await created(updated.id);
+  }
+
+  async function saveComment(message) {
+    if (!id) throw new Error('新建缺陷尚未有可关联的评论。');
+    let description = String(message.values?.description ?? '');
+    const hasVisibleContent = description.replace(/<[^>]*>/g, '').trim() ||
+      /<(?:img|hr|table)\b/i.test(description);
+    if (!hasVisibleContent) throw new Error('请填写评论内容。');
+    const items = collectAttachments(description, message.files);
+    if (description.includes('tapd-paste:')) {
+      description = await uploadPastedImages({
+        api, project: project.id, description, files: message.files,
+        cache: uploaded, signal: transfers.signal,
+        progress: (index, total) => send({ type: 'progress', text: `正在上传图片 ${index}/${total}` })
+      });
+      if (closed) return;
+    }
+    if (items.length) {
+      await attachFiles(id, items);
+      if (closed) return;
+      description = insertAttachments(description, items);
+    }
+    if (closed) return;
+    send({ type: 'progress', text: '正在保存评论…' });
+    await api.addComment(project.id, id, description, nick);
+    onSaved();
+    mode = 'detail';
+    model = undefined;
+    uploaded.clear();
+    send({ type: 'progress', text: '已保存，正在刷新评论…' });
+    try {
+      await load();
+    } catch (error) {
+      send({ type: 'error', saved: true, message: '评论已保存，但刷新详情失败。' + error.message });
+    }
   }
 
   web.onDidReceiveMessage(async message => {

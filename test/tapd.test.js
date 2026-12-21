@@ -122,6 +122,27 @@ test('read by ID and POST a form without rounding or corrupting special characte
   assert.equal((await api.save('11', { title: 'A+B & 特殊字符', workspace_id: '22' })).id, id);
 });
 
+test('reads bug comments and creates a comment with the bound author', async () => {
+  const commentId = '1010158231500628999';
+  const api = new Tapd('token', (url, options) => {
+    assert.equal(url.pathname, '/comments');
+    if (options.method === 'GET') {
+      assert.equal(url.searchParams.get('workspace_id'), '11');
+      assert.equal(url.searchParams.get('entry_id'), id);
+      assert.equal(url.searchParams.get('entry_type'), 'bug|bug_remark');
+      return ok([{ Comment: { id: commentId, entry_id: id, workspace_id: '11', description: '<p>旧评论</p>' } }]);
+    }
+    assert.equal(options.body.get('workspace_id'), '11');
+    assert.equal(options.body.get('entry_type'), 'bug');
+    assert.equal(options.body.get('entry_id'), id);
+    assert.equal(options.body.get('description'), '<p>新评论</p>');
+    assert.equal(options.body.get('author'), '小王');
+    return ok({ Comment: { id: commentId, entry_id: id, workspace_id: '11', description: '<p>新评论</p>' } });
+  });
+  assert.equal((await api.comments('11', id))[0].description, '<p>旧评论</p>');
+  assert.equal((await api.addComment('11', id, '<p>新评论</p>', '小王')).id, commentId);
+});
+
 test('create requires title and start-rule fields and applies template defaults', () => {
   const create = { ...model, bug: {}, mode: 'create' };
   assert.throws(() => changesFor(create, null, { title: ' ' }), /标题/);

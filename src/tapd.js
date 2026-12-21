@@ -197,6 +197,31 @@ class Tapd {
     return bug;
   }
 
+  async comments(workspace_id, entry_id, signal) {
+    const params = {
+      workspace_id, entry_id, entry_type: 'bug|bug_remark', limit: '200', order: 'created asc',
+      fields: 'id,title,description,author,entry_type,entry_id,created,modified,workspace_id,root_id,reply_id'
+    };
+    const comments = [];
+    const seen = new Set();
+    for (let page = 1; ; page++) {
+      const data = await this.call('comments', { ...params, page: String(page) }, 'GET', signal);
+      const batch = rows(data, 'Comment');
+      const before = seen.size;
+      for (const comment of batch) {
+        if (seen.has(comment.id)) continue;
+        seen.add(comment.id);
+        if (String(comment.workspace_id ?? workspace_id) === String(workspace_id) &&
+            String(comment.entry_id ?? entry_id) === String(entry_id)) comments.push(comment);
+      }
+      if (before === seen.size && batch.length === 200) {
+        throw new TapdError('TAPD 重复返回相同的评论分页，请刷新详情。');
+      }
+      if (batch.length < 200) break;
+    }
+    return comments;
+  }
+
   fields(workspace_id) {
     return this.call('bugs/get_fields_info', { workspace_id });
   }
@@ -210,6 +235,15 @@ class Tapd {
     const bug = data?.Bug ?? data?.[0]?.Bug;
     if (!bug?.id) throw new TapdError('TAPD 已受理请求但未返回缺陷 ID，请先刷新列表确认。');
     return { ...bug, id: idOf(bug) };
+  }
+
+  async addComment(workspace_id, entry_id, description, author) {
+    const data = await this.call('comments', {
+      workspace_id, entry_type: 'bug', entry_id, description, author
+    }, 'POST');
+    const comment = data?.Comment ?? data?.[0]?.Comment;
+    if (!comment?.id) throw new TapdError('TAPD 已受理评论但未返回评论 ID，请刷新详情确认。');
+    return { ...comment, id: idOf(comment) };
   }
 }
 
