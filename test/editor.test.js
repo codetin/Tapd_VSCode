@@ -11,9 +11,9 @@ const filename = require.resolve('../src/editor');
 const requireFromEditor = createRequire(filename);
 const mount = compileFunction(readFileSync(filename, 'utf8'), ['module', 'require'], { filename });
 
-async function editor(mode) {
+async function editor(mode, comments = []) {
   const messages = [], writes = [];
-  const comments = [];
+  const updates = [];
   let record = { id: '1133056587001000935', title: '原内容', status: 'new', modified: '0' };
   let receive, dispose, disposed = false, refreshes = 0;
   const panel = {
@@ -39,10 +39,19 @@ async function editor(mode) {
       ];
     },
     async detail() { return record; },
-    async comments() { return comments; },
+    async profile() { return { nick: '我', id: '123' }; },
+    async comments(project, entryId, signal, id) {
+      return comments.filter(comment => !id || comment.id === id).map(comment => ({ ...comment }));
+    },
+    async updateComment(project, id, description) {
+      updates.push({ project, id, description });
+      const comment = comments.find(comment => comment.id === id);
+      comment.description = description;
+      return comment;
+    },
     async addComment(project, entryId, description, author) {
       const comment = { id: '1133056587001000999', entry_id: entryId, workspace_id: project,
-        description, author, created: '2026-12-21 12:00:00' };
+        description, author, entry_type: 'bug', created: '2026-12-21 12:00:00' };
       comments.push(comment);
       return comment;
     },
@@ -58,8 +67,8 @@ async function editor(mode) {
     render() {}, onSaved() { refreshes++; }
   });
   const send = async message => { await receive(message); return messages.at(-1); };
-  await send({ type: 'ready' });
-  return { api, writes, comments, send, get disposed() { return disposed; }, get refreshes() { return refreshes; } };
+  const loaded = await send({ type: 'ready' });
+  return { api, writes, comments, updates, loaded, send, get disposed() { return disposed; }, get refreshes() { return refreshes; } };
 }
 
 test('edit, accept and terminal transition reload fresh detail and actions in the same panel', async () => {
@@ -209,6 +218,7 @@ test('adds a rich comment with an image and attachment, then returns to refreshe
   ] });
   assert.equal(result.mode, 'detail');
   assert.equal(page.comments.length, 1);
+  assert.equal(result.comments[0].canEdit, true);
   assert.doesNotMatch(page.comments[0].description, /tapd-(?:paste|file):/);
   assert.match(page.comments[0].description, /<img src="\/tfl\/comment\.png">/);
   assert.match(page.comments[0].description, /1133056587001000998\/bug_description_attachment/);
@@ -220,4 +230,85 @@ test('empty comments remain retryable and do not call the comment API', async ()
   assert.match(error.message, /请填写评论内容/);
   assert.equal(page.comments.length, 0);
   assert.equal(page.disposed, false);
+});
+
+const own = { id: '1133056587001000997', author: '我', workspace_id: '33056587',
+  entry_id: '1133056587001000935', entry_type: 'bug', description: '<b>原文</b>', modified: '1' };
+const editComment = { type: 'save', mode: 'editComment', commentId: own.id, values: { description: '<b>修改</b>' } };
+
+test('only original authors can edit, including workflow remarks, and edits replace the selected comment', async () => {
+  const page = await editor('detail', [
+    { ...own, id: '1', author: '他人', modifier: '我' },
+    { ...own, entry_type: 'bug_remark', modifier: '他人' },
+    { ...own, id: '2', author_id: '124' },
+    { ...own, id: '3', author: '' },
+    { ...own, id: '4', author_id: '123' }
+  ]);
+  assert.deepEqual(page.loaded.comments.map(c => c.canEdit), [false, true, false, false, true]);
+  const result = await page.send(editComment);
+  assert.deepEqual(page.updates, [{ project: own.workspace_id, id: own.id, description: '<b>修改</b>' }]);
+  assert.equal(result.mode, 'detail');
+  assert.equal(result.focusCommentId, own.id);
+  assert.equal(result.comments.length, 5);
+  assert.equal(result.comments[1].description, '<b>修改</b>');
+  assert.equal(result.comments[0].description, own.description);
+  assert.equal(page.writes.length, 0);
+  assert.equal(page.refreshes, 1);
+});
+
+test('forged comment edits cannot upload, update, or fall through to creation', async () => {
+  const page = await editor('detail', [{ ...own, author: '他人' }]);
+  let uploads = 0;
+  page.api.call = async () => { uploads++; };
+  for (const commentId of [own.id, '999', undefined]) {
+    const result = await page.send({ ...editComment, commentId, author: '我', canEdit: true,
+      values: { description: '<a href="tapd-file:1">a.log</a>' },
+      files: [{ key: 'tapd-file:1', name: 'a.log', bytes: Uint8Array.of(1).buffer }] });
+    assert.match(result.message, /只能编辑/);
+  }
+  assert.equal(uploads, 0);
+  assert.equal(page.updates.length, 0);
+  assert.equal(page.comments.length, 1);
+});
+
+test('manual nick is insufficient when token identity is unknown or mismatched', async () => {
+  const page = await editor('detail', [{ ...own }]);
+  for (const user of [{ nick: '他人', name: '我' }, undefined]) {
+    page.api.profile = async () => { if (!user) throw new Error('无权限'); return user; };
+    const detail = await page.send({ type: 'ready' });
+    assert.equal(detail.comments[0].canEdit, false);
+    assert.match((await page.send(editComment)).message, /只能编辑/);
+  }
+  assert.equal(page.updates.length, 0);
+});
+
+test('saving rechecks the current account, author, bug, project and revision', async () => {
+  for (const change of [{ author: '他人' }, { entry_id: '1' }, { workspace_id: '2' }, { entry_type: 'stories' },
+    { description: '外部修改' }, { modified: '2' }, null]) {
+    const page = await editor('detail', [{ ...own }]);
+    if (change) Object.assign(page.comments[0], change);
+    else page.comments.pop();
+    assert.equal((await page.send(editComment)).type, 'error');
+    assert.equal(page.updates.length, 0);
+  }
+  const page = await editor('detail', [{ ...own }]);
+  page.api.profile = async () => ({ nick: '他人' });
+  assert.equal((await page.send(editComment)).type, 'error');
+  assert.equal(page.updates.length, 0);
+});
+
+test('unchanged or empty edits leave the form retryable, including when an upload races another edit', async () => {
+  const page = await editor('detail', [{ ...own }]);
+  for (const values of [{}, { description: own.description }, { description: '<p><br></p>' }]) {
+    assert.equal((await page.send({ ...editComment, values })).type, 'error');
+  }
+  page.api.call = async () => {
+    page.comments[0].description = '其他窗口修改';
+    return { Attachment: { id: '1133056587001000797', workspace_id: own.workspace_id, entry_id: own.entry_id } };
+  };
+  const result = await page.send({ ...editComment, values: { description: '<a href="tapd-file:1">a.log</a>' },
+    files: [{ key: 'tapd-file:1', name: 'a.log', bytes: Uint8Array.of(1).buffer }] });
+  assert.match(result.message, /评论已更新/);
+  assert.equal(page.updates.length, 0);
+  assert.equal(page.refreshes, 0);
 });

@@ -3,7 +3,7 @@
 let data;
 const alertBox = el('div', 'error');
 alertBox.setAttribute('role', 'alert');
-const modeNames = { create: '新建缺陷', edit: '编辑缺陷', flow: '流转缺陷', accept: '接受缺陷', transfer: '转交处理', comment: '新建评论' };
+const modeNames = { create: '新建缺陷', edit: '编辑缺陷', flow: '流转缺陷', accept: '接受缺陷', transfer: '转交处理', comment: '新建评论', editComment: '编辑评论' };
 const transferTarget = '__transfer__';
 
 function showError(message) {
@@ -46,7 +46,7 @@ function description(source, reset = true) {
   return content;
 }
 
-function detail() {
+function detail(focusCommentId) {
   clearPastedImages();
   resetImages();
   const { bug, names, warnings } = data;
@@ -61,9 +61,10 @@ function detail() {
   if (!data.comments?.length) {
     commentSection.append(el('p', 'muted commentEmpty', '暂无评论'));
   } else {
-    commentSection.append(...data.comments.map(comment => el('article', 'comment',
+    commentSection.append(...data.comments.map((comment, index) => el('article', 'comment',
       el('div', 'row commentMeta', el('strong', '', comment.author || '未知用户'),
-        el('span', 'grow'), el('span', 'muted', comment.created || comment.modified || '')),
+        el('span', 'grow'), el('span', 'muted', comment.created || comment.modified || ''),
+        comment.canEdit ? button('编辑', () => edit('editComment', index), 'link tiny', 'edit') : null),
       comment.title ? el('div', 'muted commentTitle', comment.title) : null,
       description(comment.description, false))));
   }
@@ -75,6 +76,10 @@ function detail() {
     el('dl', '', ...facts.map(([label, value]) => el('div', '', el('dt', 'muted', label), el('dd', '', value || '—')))),
     el('h2', '', '详细描述'), description(bug.description, false), commentSection, alertBox);
   showError(warnings.join('\n'));
+  if (focusCommentId && !warnings.length) {
+    const index = data.comments.findIndex(comment => comment.id === focusCommentId);
+    commentSection.querySelectorAll('.comment')[index]?.scrollIntoView({ block: 'center' });
+  }
 }
 
 function inputFor(field) {
@@ -105,6 +110,7 @@ function inputFor(field) {
     labelEl.append(button('填入我', () => { control.value = data.nick; }, 'link tiny'));
   }
   if (key === 'description') {
+    control.setAttribute('aria-label', label);
     control.placeholder = label === '评论内容' ? '填写评论内容，支持 HTML' : '填写复现步骤、实际结果和期望结果，支持 HTML';
     enableFilePaste(control, wrapper);
   }
@@ -114,8 +120,10 @@ function inputFor(field) {
 function edit(mode, index = 0, prior = {}) {
   resetImages();
   const { bug, nick, names, warnings } = data;
-  const flow = mode === 'flow', accepting = mode === 'accept', transferring = mode === 'transfer', commenting = mode === 'comment';
-  const spec = commenting ? { fields: [{ key: 'description', label: '评论内容', type: 'textarea', required: true, options: [], value: '' }] } :
+  const flow = mode === 'flow', accepting = mode === 'accept', transferring = mode === 'transfer';
+  const comment = mode === 'editComment' ? data.comments[index] : undefined;
+  const commenting = mode === 'comment' || mode === 'editComment';
+  const spec = commenting ? { fields: [{ key: 'description', label: '评论内容', type: 'textarea', required: true, options: [], value: comment?.description ?? '' }] } :
     flow ? data.flows[index] : accepting ? data.accept : transferring ? data.transfer : data.edit;
   const form = el('form');
   // Browser controls normalize dates and line endings. Never resubmit untouched fields.
@@ -154,8 +162,8 @@ function edit(mode, index = 0, prior = {}) {
   form.append(main);
   if (extra.childElementCount) form.append(el('details', '', el('summary', '', '更多字段'), extra));
 
-  const cancel = button('取消', () => bug ? detail() : post('close'), 'secondary');
-  const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受', transfer: '确认转交', comment: '发布评论' })[mode]);
+  const cancel = button('取消', () => bug ? detail(comment?.id) : post('close'), 'secondary');
+  const save = el('button', 'primary', ({ create: '创建缺陷', edit: '保存修改', flow: '确认流转', accept: '确认接受', transfer: '确认转交', comment: '发布评论', editComment: '保存修改' })[mode]);
   save.type = 'submit';
   const status = el('span', 'grow cut muted', '操作人 · ' + nick);
   status.setAttribute('role', 'status');
@@ -171,7 +179,7 @@ function edit(mode, index = 0, prior = {}) {
     showError('');
     try {
       const files = await pastedFiles(values.description);
-      post('save', { mode, target: spec.to, values, files });
+      post('save', { mode, target: spec.to, commentId: comment?.id, values, files });
     } catch {
       form.inert = save.disabled = cancel.disabled = false;
       status.textContent = '操作人 · ' + nick;
@@ -182,7 +190,7 @@ function edit(mode, index = 0, prior = {}) {
     (flow || accepting) ? el('p', 'muted', bug.title) : null), form);
   showError(warnings.join('\n'));
   if (!warnings.length && mode === 'create') form.elements.namedItem('title').focus();
-  if (!warnings.length && mode === 'comment') form.querySelector('[contenteditable="true"]')?.focus();
+  if (!warnings.length && commenting) form.querySelector('[contenteditable="true"]')?.focus();
 }
 
 function load() {
@@ -193,8 +201,8 @@ window.addEventListener('message', ({ data: message }) => {
   if (message.type === 'loaded') {
     data = message;
     if (data.mode === 'detail') {
-      detail();
-      window.scrollTo(0, 0);
+      detail(data.focusCommentId);
+      if (!data.focusCommentId) window.scrollTo(0, 0);
     } else edit(data.mode);
   } else if (message.type === 'members') {
     receiveMembers(message);

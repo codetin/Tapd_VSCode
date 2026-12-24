@@ -17,7 +17,16 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   panel.onDidDispose(() => { closed = true; transfers.abort(); });
   const send = message => { if (!closed) web.postMessage(message); };
 
-  async function load() {
+  // TAPD uses the unique account nick in Comment.author. A manually entered
+  // nick alone does not prove that the token belongs to that account.
+  function canEditComment(comment, user) {
+    return !!user?.nick && user.nick === nick && comment.author === user.nick &&
+      (comment.author_id == null || (!!user.id && String(comment.author_id) === user.id)) &&
+      String(comment.workspace_id) === project.id && String(comment.entry_id) === id &&
+      ['bug', 'bug_remark'].includes(comment.entry_type);
+  }
+
+  async function load(focusCommentId) {
     const warnings = [];
     const optional = (promise, fallback) => promise.catch(error => {
       warnings.push(error.message);
@@ -30,8 +39,12 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
       optional(api.transitions(project.id), []),
       id ? optional(commentsRequest, []) : []
     ]);
+    const user = comments.some(comment => comment.author === nick)
+      ? await api.profile().catch(() => undefined) : undefined;
     const rules = transitions(raw);
-    model = { bug, nick, mode, rules, names, fields: fields || {} };
+    const editableComments = new Map(comments.filter(comment => canEditComment(comment, user))
+      .map(comment => [comment.id, comment]));
+    model = { bug, nick, mode, rules, names, fields: fields || {}, editableComments };
     const paths = rules.filter(r => r.from === bug.status && r.to !== r.from);
     const targets = [...new Set(paths.map(r => r.to))];
     let accept, transfer;
@@ -48,7 +61,11 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     send({
       type: 'loaded', project, nick, mode, names, warnings, accept, transfer,
       bug: id ? { ...bugSummary(bug, fields), description: bug.description, created: bug.created } : undefined,
-      comments: id ? comments : [],
+      focusCommentId,
+      comments: comments.map(comment => ({
+        id: comment.id, title: comment.title, author: comment.author, description: comment.description,
+        created: comment.created, modified: comment.modified, canEdit: editableComments.has(comment.id)
+      })),
       edit: buildForm({ ...model, mode: id ? 'edit' : 'create' }),
       flows: targets.map(to => buildForm({ ...model, mode: 'flow' }, to))
     });
@@ -103,9 +120,9 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   }
 
   async function save(message) {
-    const allowed = id ? ['edit', 'flow', 'accept', 'transfer', 'comment'] : ['create'];
+    const allowed = id ? ['edit', 'flow', 'accept', 'transfer', 'comment', 'editComment'] : ['create'];
     if (!model || !allowed.includes(message.mode)) throw new Error('操作已失效，请重新打开缺陷。');
-    if (message.mode === 'comment') return saveComment(message);
+    if (message.mode === 'comment' || message.mode === 'editComment') return saveComment(message);
     const changes = changesFor({ ...model, mode: message.mode }, message.target, message.values);
     const items = collectAttachments(changes.description, message.files);
     if (id) await checkCurrent();
@@ -153,14 +170,40 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     await created(updated.id);
   }
 
+  async function checkComment(original) {
+    const [user, comments] = await Promise.all([
+      api.profile(), api.comments(project.id, id, transfers.signal, original.id)
+    ]);
+    const current = comments.find(comment => comment.id === original.id);
+    if (!current || !canEditComment(current, user)) {
+      throw new Error('评论不存在或不属于当前账号，无法编辑。');
+    }
+    if (current.modified !== original.modified || current.description !== original.description) {
+      throw new Error('评论已更新，请保留输入内容，重新打开缺陷后再编辑。');
+    }
+  }
+
   async function saveComment(message) {
     if (!id) throw new Error('新建缺陷尚未有可关联的评论。');
+    let original;
+    if (message.mode === 'editComment') {
+      original = model.editableComments.get(message.commentId);
+      if (!original) throw new Error('只能编辑当前账号发布的评论。');
+      if (message.values?.description == null || message.values.description === original.description) {
+        throw new Error('评论内容未修改。');
+      }
+    }
     let description = String(message.values?.description ?? '');
     const hasVisibleContent = description.replace(/<[^>]*>/g, '').trim() ||
       /<(?:img|hr|table)\b/i.test(description);
     if (!hasVisibleContent) throw new Error('请填写评论内容。');
     const items = collectAttachments(description, message.files);
-    if (description.includes('tapd-paste:')) {
+    const hasImages = description.includes('tapd-paste:');
+    if (original && (hasImages || items.length)) {
+      await checkComment(original);
+      if (closed) return;
+    }
+    if (hasImages) {
       description = await uploadPastedImages({
         api, project: project.id, description, files: message.files,
         cache: uploaded, signal: transfers.signal,
@@ -175,14 +218,20 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     }
     if (closed) return;
     send({ type: 'progress', text: '正在保存评论…' });
-    await api.addComment(project.id, id, description, nick);
+    if (original) {
+      await checkComment(original);
+      if (closed) return;
+      await api.updateComment(project.id, original.id, description);
+    } else {
+      await api.addComment(project.id, id, description, nick);
+    }
     onSaved();
     mode = 'detail';
     model = undefined;
     uploaded.clear();
     send({ type: 'progress', text: '已保存，正在刷新评论…' });
     try {
-      await load();
+      await load(original?.id);
     } catch (error) {
       send({ type: 'error', saved: true, message: '评论已保存，但刷新详情失败。' + error.message });
     }

@@ -130,8 +130,8 @@ function richEditor(control, wrapper, choose) {
   root.contentEditable = 'true';
   root.setAttribute('role', 'textbox');
   root.setAttribute('aria-multiline', 'true');
-  root.setAttribute('aria-label', '详细描述');
-  root.dataset.placeholder = '填写复现步骤、实际结果和期望结果，可粘贴截图和文件';
+  root.setAttribute('aria-label', control.getAttribute('aria-label'));
+  root.dataset.placeholder = control.placeholder.replace('支持 HTML', '可粘贴截图和文件');
   const toolbar = el('div', 'row richTools');
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', '文本格式');

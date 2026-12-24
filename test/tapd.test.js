@@ -56,13 +56,15 @@ test('personal bearer login, company and project scope; organization entries exc
     assert.ok(!url.href.includes('private-test'));
     assert.equal(opts.headers.Authorization, 'Bearer private-test');
     assert.equal(opts.redirect, 'error');
-    if (url.pathname === '/users/info') return ok({ nick: '张 A', company_id: 42 });
+    if (url.pathname === '/users/info') return ok({ id: 123, nick: '张 A', company_id: 42 });
     assert.equal(url.pathname, '/workspaces/user_participant_projects');
     assert.equal(url.searchParams.get('nick'), '张 A');
     assert.equal(url.searchParams.get('company_id'), '42');
     return ok([{ Workspace: { id: '11', name: '项目' } }, { Workspace: { id: '42', category: 'organization' } }]);
   });
-  assert.deepEqual((await api.projects(await api.profile())).map(p => p.id), ['11']);
+  const profile = await api.profile();
+  assert.equal(profile.id, '123');
+  assert.deepEqual((await api.projects(profile)).map(p => p.id), ['11']);
 });
 
 test('TAPD service errors, HTTP errors and network failures do not disclose tokens', async () => {
@@ -141,6 +143,27 @@ test('reads bug comments and creates a comment with the bound author', async () 
   });
   assert.equal((await api.comments('11', id))[0].description, '<p>旧评论</p>');
   assert.equal((await api.addComment('11', id, '<p>新评论</p>', '小王')).id, commentId);
+});
+
+test('reads a single comment by full ID and updates only its body under the authenticated account', async () => {
+  const commentId = '1010158231500628999';
+  const description = '<p>A+B & 中文</p>';
+  const api = new Tapd('token', (url, options) => {
+    assert.equal(url.pathname, '/comments');
+    if (options.method === 'GET') {
+      assert.equal(url.searchParams.get('workspace_id'), '11');
+      assert.equal(url.searchParams.get('entry_id'), id);
+      assert.equal(url.searchParams.get('id'), commentId);
+      return ok([{ Comment: { id: '1' } }, { Comment: { id: commentId, author: '小王' } }]);
+    }
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(Object.fromEntries(options.body), { workspace_id: '11', id: commentId, description });
+    return ok({ id: commentId, description });
+  });
+  assert.deepEqual(await api.comments('11', id, undefined, commentId), [{ id: commentId, author: '小王' }]);
+  assert.equal((await api.updateComment('11', commentId, description)).id, commentId);
+  const mismatch = new Tapd('token', () => ok({ Comment: { id: '2' } }));
+  await assert.rejects(mismatch.updateComment('11', commentId, description), /评论 ID 不一致/);
 });
 
 test('create requires title and start-rule fields and applies template defaults', () => {

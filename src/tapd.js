@@ -95,7 +95,7 @@ class Tapd {
     const data = await this.call('users/info');
     const user = data?.User || data;
     if (!user?.nick) throw new TapdError('无法识别当前账号，请检查个人令牌。', 'MISSING_NICK');
-    return { nick: user.nick, company: user.company_id ? String(user.company_id) : '' };
+    return { id: String(user.id ?? ''), nick: user.nick, company: user.company_id ? String(user.company_id) : '' };
   }
 
   async projects({ nick, company }) {
@@ -197,11 +197,9 @@ class Tapd {
     return bug;
   }
 
-  async comments(workspace_id, entry_id, signal) {
-    const params = {
-      workspace_id, entry_id, entry_type: 'bug|bug_remark', limit: '200', order: 'created asc',
-      fields: 'id,title,description,author,entry_type,entry_id,created,modified,workspace_id,root_id,reply_id'
-    };
+  async comments(workspace_id, entry_id, signal, commentId) {
+    const params = { workspace_id, entry_id, entry_type: 'bug|bug_remark', limit: '200', order: 'created asc' };
+    if (commentId) params.id = commentId;
     const comments = [];
     const seen = new Set();
     for (let page = 1; ; page++) {
@@ -211,13 +209,14 @@ class Tapd {
       for (const comment of batch) {
         if (seen.has(comment.id)) continue;
         seen.add(comment.id);
-        if (String(comment.workspace_id ?? workspace_id) === String(workspace_id) &&
+        if ((!commentId || comment.id === commentId) &&
+            String(comment.workspace_id ?? workspace_id) === String(workspace_id) &&
             String(comment.entry_id ?? entry_id) === String(entry_id)) comments.push(comment);
       }
       if (before === seen.size && batch.length === 200) {
         throw new TapdError('TAPD 重复返回相同的评论分页，请刷新详情。');
       }
-      if (batch.length < 200) break;
+      if (commentId || batch.length < 200) break;
     }
     return comments;
   }
@@ -244,6 +243,14 @@ class Tapd {
     const comment = data?.Comment ?? data?.[0]?.Comment;
     if (!comment?.id) throw new TapdError('TAPD 已受理评论但未返回评论 ID，请刷新详情确认。');
     return { ...comment, id: idOf(comment) };
+  }
+
+  async updateComment(workspace_id, id, description) {
+    // Let TAPD record the authenticated caller as the modifier.
+    const data = await this.call('comments', { workspace_id, id, description }, 'POST');
+    const comment = data?.Comment ?? data?.[0]?.Comment ?? data;
+    if (String(comment?.id) !== id) throw new TapdError('TAPD 返回的评论 ID 不一致，请刷新详情确认。');
+    return { ...comment, id };
   }
 }
 

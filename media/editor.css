@@ -15,7 +15,8 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .commentHeading h2 { margin: 0; }
 .commentEmpty { padding: 18px 0; border-top: 1px solid var(--line); }
 .comment { padding: 14px 0 18px; border-top: 1px solid var(--line); }
-.commentMeta { gap: 10px; }
+.commentMeta { gap: 6px 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.commentMeta button { flex: none; }
 .commentTitle { margin-top: 5px; font-size: 12px; }
 .comment .description { margin-top: 9px; }
 .attachment { display: inline-flex; gap: 5px; align-items: center; max-width: 100%; vertical-align: middle; margin-right: 6px; color: var(--link); }

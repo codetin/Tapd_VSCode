@@ -23,7 +23,7 @@
 | 复制 ID | 点击列表或详情上方的蓝色编号，或在新建成功后点击「复制 ID」。显示和复制的都是 TAPD 短 ID，例如 `1000935`。 |
 | 查看 | 点击标题展开详情。右上角的外链按钮打开 TAPD 原页。 |
 | 详细描述 | 新建、编辑和流转时默认使用可视化编辑器。可直接在图片和附件之间输入文字，选中文字后使用工具栏加粗、斜体、下划线、删除线、列表或清除格式。点击「HTML 源码」可查看或修改原文。 |
-| 评论 | 缺陷详情下方显示评论，并可点击「添加评论」使用相同的可视化编辑器发布评论。评论支持粘贴截图、选择图片和普通附件，保存后会在原位置显示图片或下载链接。 |
+| 评论 | 在缺陷详情下方点击「添加评论」，或点击本人评论右侧的「编辑」修改原文。两者都支持粘贴截图、选择图片和普通附件。点击「保存修改」后会返回原评论。 |
 | 图片 | 详情和编辑器都在正文中显示图片。点击图片放大，在「原始尺寸」与「适应窗口」之间切换，按 Esc 关闭。点击「打开原图」可用浏览器打开图片链接。 |
 | 粘贴截图 | 在「详细描述」中，将光标放在要插图的位置，按 Cmd+V 或 Ctrl+V。可粘贴多张 PNG、JPEG、GIF 或 BMP 图片，单张不超过 12 MB。 |
 | 粘贴文件 | 在文件管理器中复制文件后粘贴，也可点击工具栏的「插入文件」。可同时插入截图和普通文件，点击图片或附件旁的 × 可从正文移除。单个普通文件须小于 250 MB，实际可上传大小和类型以 TAPD 项目限制为准。 |
@@ -44,6 +44,7 @@
 - 普通文件需要附件上传权限。保存时文件会关联到当前缺陷，原文相应位置会替换为下载链接。编辑已有缺陷时，已上传的附件可能在描述保存失败后仍保留在 TAPD 中。
 - 新建时先创建缺陷以取得 ID，再上传普通附件并回填描述。若后续步骤失败，请在当前页面点击「重试附件」继续，避免重复创建缺陷。关闭页面会丢失待上传的本地文件，已创建的缺陷仍会保留。若上传结果未知，请先在 TAPD 中核对。
 - 当前版本支持单个个人令牌。项目清单通过[用户参与的项目](https://open.tapd.cn/document/api-doc/API文档/api_reference/workspace/user_participant_projects.html)获取，过滤企业目录。管理员可能看到其管理范围内的项目。
+- 编辑评论需要本人信息、评论读取和更新权限。插件用[当前用户](https://open.tapd.cn/document/api-doc/API文档/api_reference/user/get_users_info.html)的唯一英文 ID `nick` 匹配[评论](https://open.tapd.cn/document/api-doc/API文档/api_reference/comment/get_comments.html)的原作者 `author`。仅手填昵称且令牌无法确认身份时，不显示「编辑」。[保存修改](https://open.tapd.cn/document/api-doc/API文档/api_reference/comment/update_comment.html)前会重新核对作者和内容，若原文已变化，请复制草稿后重新打开缺陷。
 - 选择人员时，插件用当前项目所属公司的 ID 请求 [TAPD 成员名单](https://open.tapd.cn/document/api-doc/API文档/api_reference/workspace/users.html)，仅查询昵称和姓名，在内存中缓存 5 分钟。若令牌无法读取组织名单，下拉框会提示并改用项目成员。若两者均不可用，仍可手动填写昵称。能否指派给某位成员由 TAPD 的项目和工作流权限决定。
 - 同项目图片通过 [TAPD 图片接口](https://open.tapd.cn/document/api-doc/API文档/api_reference/attachment/get_image.html)获取临时链接，需要图片读取权限。单张预览上限为 12 MB。预览失败可重试或打开原图。打开原图时会重新申请链接，申请失败则尝试用原地址访问，可能需要登录 TAPD。第三方 HTTPS 图片仅在点击后打开。未插入描述的独立附件请在 TAPD 原页查看。
 - 插件依据[工作流结束状态](https://open.tapd.cn/document/api-doc/API文档/api_reference/workflow/get_workflow_last_steps.html)判断开放范围。若读取失败，请检查相关权限，避免将已关闭的缺陷误算为开放。
