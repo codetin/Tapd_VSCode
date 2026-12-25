@@ -128,6 +128,12 @@ function fileSize(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
 }
 
+function fileStatus(key) {
+  const label = el('span', 'fileStatus', pasted.get(key).status || '待上传');
+  label.dataset.key = key;
+  return label;
+}
+
 function clearPastedImages() {
   for (const entry of pasted.values()) if (entry.url) URL.revokeObjectURL(entry.url);
   pasted.clear();
@@ -170,7 +176,7 @@ function enableFilePaste(control, wrapper) {
         thumb.title = '点击放大';
         thumb.append(img);
       } else {
-        thumb = el('span', 'pendingFile', item.file.name + ' · ' + fileSize(item.file.size));
+        thumb = el('span', 'pendingFile', item.file.name + ' · ' + fileSize(item.file.size) + ' · ', fileStatus(key));
       }
       const remove = button('移除', () => {
         const start = control.value.indexOf(tag);

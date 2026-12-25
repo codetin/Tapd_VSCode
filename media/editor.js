@@ -22,7 +22,7 @@ function editorHeader() {
 function attachmentLink(node) {
   const href = node.getAttribute('href');
   const pending = pasted.get(href);
-  if (pending && href.startsWith('tapd-file:')) return el('span', 'pendingFile', pending.file.name + ' · 待上传');
+  if (pending && href.startsWith('tapd-file:')) return el('span', 'pendingFile', pending.file.name + ' · ', fileStatus(href));
   const ref = attachmentRef(href, data.project.id);
   if (!ref) return;
   const name = node.getAttribute('data-name') || node.textContent.trim() || '下载附件';
@@ -33,7 +33,7 @@ function attachmentLink(node) {
   link.title = '下载附件 · ' + name;
   link.onclick = event => {
     event.preventDefault();
-    post('downloadAttachment', { href: ref.href });
+    post('downloadAttachment', { href: ref.href, name });
   };
   return link;
 }
@@ -206,6 +206,13 @@ window.addEventListener('message', ({ data: message }) => {
     } else edit(data.mode);
   } else if (message.type === 'members') {
     receiveMembers(message);
+  } else if (message.type === 'attachmentStatus') {
+    const item = pasted.get(message.key);
+    if (!item) return;
+    item.status = message.text;
+    for (const label of app.querySelectorAll('.fileStatus')) {
+      if (label.dataset.key === message.key) label.textContent = message.text;
+    }
   } else if (message.type === 'attachmentError') {
     resetImages();
     clearPastedImages();

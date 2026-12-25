@@ -104,13 +104,13 @@ async function uploadPastedImages({ api, project, description, files, cache, sig
   return description.replace(references, (_, key) => `<img src="${paths.get(key)}">`);
 }
 
-async function fetchImage(api, link, signal) {
+async function fetchFile(api, link, signal) {
   // Only the API call uses Authorization. Never send the account token to file servers.
-  const timeout = AbortSignal.timeout(20000);
+  link = fileUrl(link.href);
   for (let i = 0; i <= 3; i++) {
     const response = await api.request(link, {
       method: 'GET', redirect: 'manual', credentials: 'omit',
-      signal: AbortSignal.any([signal, api.abort.signal, timeout])
+      signal: AbortSignal.any([signal, api.abort.signal])
     });
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
@@ -119,20 +119,27 @@ async function fetchImage(api, link, signal) {
       link = fileUrl(new URL(location, link).href);
       continue;
     }
-    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_SIZE) {
-      await response.body?.cancel();
-      break;
-    }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.byteLength;
-      if (size > MAX_SIZE) throw new Error('图片超过 12 MB。');
-      chunks.push(chunk);
-    }
-    return asImage(Buffer.concat(chunks, size));
+    if (response.status === 200 && response.body) return response;
+    await response.body?.cancel();
+    break;
   }
-  throw new Error('图片无法预览。');
+  throw new Error('文件下载失败。');
+}
+
+async function fetchImage(api, link, signal) {
+  const response = await fetchFile(api, link, AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+  if (Number(response.headers.get('content-length')) > MAX_SIZE) {
+    await response.body.cancel();
+    throw new Error('图片超过 12 MB。');
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_SIZE) throw new Error('图片超过 12 MB。');
+    chunks.push(chunk);
+  }
+  return asImage(Buffer.concat(chunks, size));
 }
 
 async function previewImage(api, project, source, signal) {
@@ -148,4 +155,4 @@ async function previewImage(api, project, source, signal) {
   }
 }
 
-module.exports = { previewImage, openImageUrl, uploadPastedImages, fileUrl };
+module.exports = { previewImage, openImageUrl, uploadPastedImages, fileUrl, fetchFile };

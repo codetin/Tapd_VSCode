@@ -1,9 +1,11 @@
 'use strict';
 
 const vscode = require('vscode');
+const { homedir } = require('node:os');
+const { join } = require('node:path');
 const { transitions, buildForm, changesFor, bugSummary, shortBugId } = require('./model');
 const { previewImage, openImageUrl, uploadPastedImages } = require('./images');
-const { attachmentDownload, collectAttachments, draftDescription, uploadAttachments, insertAttachments } = require('./attachments');
+const { attachmentDownload, saveAttachment, saveName, collectAttachments, draftDescription, uploadAttachments, insertAttachments } = require('./attachments');
 
 function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved }) {
   const panel = vscode.window.createWebviewPanel(
@@ -87,9 +89,35 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
   async function attachFiles(bugId, items) {
     await uploadAttachments({
       api, project: project.id, id: bugId, items, cache: uploaded, signal: transfers.signal,
+      onStatus: (key, text) => send({ type: 'attachmentStatus', key, text }),
       progress: (index, total) => send({ type: 'progress', text: `正在上传附件 ${index}/${total}` })
     });
     send({ type: 'progress', text: '正在保存附件链接…' });
+  }
+
+  async function downloadAttachment({ href, name }) {
+    const { url, filename, fallback } = await attachmentDownload(api, project.id, href, transfers.signal);
+    if (closed) return;
+    if (fallback) {
+      if (!await vscode.env.openExternal(vscode.Uri.parse(fallback.href))) throw new Error('打开失败');
+      return;
+    }
+    const original = saveName(name || filename);
+    const target = await vscode.window.showSaveDialog({
+      title: '保存 TAPD 附件', defaultUri: vscode.Uri.file(join(homedir(), 'Downloads', original))
+    });
+    if (closed || !target) return;
+    if (target.scheme !== 'file') {
+      vscode.window.showWarningMessage('请选择本地目录保存附件。');
+      return;
+    }
+    const status = vscode.window.setStatusBarMessage('$(sync~spin) 正在下载附件…');
+    try {
+      await saveAttachment(api, url, target.fsPath, transfers.signal);
+    } finally {
+      status.dispose();
+    }
+    vscode.window.setStatusBarMessage('$(check) 附件已保存', 3500);
   }
 
   async function created(bugId) {
@@ -255,9 +283,8 @@ function openEditor({ api, project, id, mode, nick, names, render, copy, onSaved
     if (model && (message.type === 'openImage' || message.type === 'downloadAttachment')) {
       const attachment = message.type === 'downloadAttachment';
       try {
-        const url = attachment
-          ? await attachmentDownload(api, project.id, message.href, transfers.signal)
-          : await openImageUrl(api, project.id, message.src, transfers.signal);
+        if (attachment) return await downloadAttachment(message);
+        const url = await openImageUrl(api, project.id, message.src, transfers.signal);
         if (!closed && !await vscode.env.openExternal(vscode.Uri.parse(url.href))) {
           throw new Error('打开失败');
         }

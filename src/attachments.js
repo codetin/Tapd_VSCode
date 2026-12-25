@@ -1,24 +1,65 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
+const { open, rename, unlink } = require('node:fs/promises');
+const { dirname, extname, join } = require('node:path');
+const { pipeline } = require('node:stream/promises');
 const { attachmentLimit, attachmentRef, escapeAttachmentName, attachmentMarker } = require('../media/attachments');
-const { fileUrl } = require('./images');
+const { fileUrl, fetchFile } = require('./images');
 const fileMarker = /<a href="(tapd-file:\d+)">[^<>]*<\/a>/g;
+
+function attachmentRecord(data) {
+  const record = Array.isArray(data) ? data[0] : data;
+  return record?.Attachment ?? record;
+}
+
+function saveName(name) {
+  // The Webview reads names from untrusted rich text. Never accept paths.
+  if (typeof name !== 'string' || !name.trim() || /[\\/\x00-\x1f\x7f]/.test(name) ||
+      /^\.+$/.test(name.trim()) || /^[a-z]:/i.test(name)) return '附件';
+  return name;
+}
 
 async function attachmentDownload(api, project, href, signal) {
   const ref = attachmentRef(href, project);
   if (!ref) throw new Error('不是当前项目的缺陷附件。');
   try {
     const data = await api.call('attachments/down', { workspace_id: project, id: ref.id }, 'GET', signal);
-    const item = data?.Attachment;
+    const item = attachmentRecord(data);
     if (item && String(item.id) === ref.id && String(item.workspace_id) === project) {
-      return fileUrl(item.download_url);
+      return { url: fileUrl(item.download_url), filename: item.filename };
     }
   } catch {
     // The browser may have a TAPD session even when the API token lacks download permission.
     signal.throwIfAborted();
   }
-  return new URL(ref.href);
+  return { fallback: new URL(ref.href) };
+}
+
+// Keep the existing destination intact until the complete response is on disk.
+async function saveAttachment(api, url, destination, signal) {
+  const temp = join(dirname(destination), '.tapd-' + randomBytes(12).toString('hex') + '.part');
+  const handle = await open(temp, 'wx', 0o600);
+  try {
+    const response = await fetchFile(api, url, AbortSignal.any([signal, AbortSignal.timeout(300000)]));
+    if (/^text\/html\b/i.test(response.headers.get('content-type')) &&
+        !response.headers.has('content-disposition') && !/\.html?$/i.test(destination)) {
+      await response.body.cancel();
+      throw new Error('下载地址返回了网页。');
+    }
+    const output = handle.createWriteStream();
+    await pipeline(response.body, output, { signal });
+    const length = response.headers.get('content-length');
+    if (!output.bytesWritten || (length && !response.headers.has('content-encoding') && Number(length) !== output.bytesWritten)) {
+      throw new Error('附件下载不完整。');
+    }
+    signal.throwIfAborted();
+    await rename(temp, destination);
+  } catch (error) {
+    await handle.close();
+    await unlink(temp);
+    throw error;
+  }
 }
 
 function collectAttachments(description, files) {
@@ -35,7 +76,7 @@ function collectAttachments(description, files) {
     if (items.has(key)) continue;
     const bytes = Buffer.from(file.bytes);
     const hash = createHash('sha256').update(bytes).digest('hex');
-    items.set(key, { marker, bytes, name: file.name, hash: hash + ':' + file.name });
+    items.set(key, { key, marker, bytes, name: file.name, hash: hash + ':' + file.name });
   }
   return [...items.values()];
 }
@@ -54,30 +95,83 @@ function draftDescription(description, items) {
   return description;
 }
 
-async function uploadAttachments({ api, project, id, items, cache, signal, progress }) {
+function belongsToBug(file, project, id) {
+  return /^[1-9]\d*$/.test(file?.id) && String(file.workspace_id) === project &&
+    String(file.entry_id) === id && (!file.type || /^bug(?:_description)?(?:_attachment)?$/.test(file.type));
+}
+
+async function findAttachment(api, project, id, filename, signal) {
+  const data = await api.call('attachments', {
+    workspace_id: project, entry_id: id, filename, limit: '200'
+  }, 'GET', signal);
+  const matches = (Array.isArray(data) ? data : [data]).map(attachmentRecord)
+    .filter(file => belongsToBug(file, project, id) && file.filename === filename);
+  if (matches.length === 1) return matches[0].id;
+}
+
+// A previous version may have uploaded the original name without linking it.
+// Even in the same bug, a matching filename alone cannot identify a save file.
+async function findLegacyCopy(api, project, id, item, signal) {
+  const fileId = await findAttachment(api, project, id, item.name, signal);
+  if (!fileId) return;
+  const href = attachmentPath(project, fileId);
+  const { url } = await attachmentDownload(api, project, href, signal);
+  if (!url) return;
+  const response = await fetchFile(api, url, AbortSignal.any([signal, AbortSignal.timeout(120000)]));
+  let offset = 0;
+  for await (const chunk of response.body) {
+    if (!item.bytes.subarray(offset, offset + chunk.length).equals(chunk)) return;
+    offset += chunk.length;
+  }
+  if (offset === item.bytes.length) return fileId;
+}
+
+function attachmentPath(project, fileId) {
+  return `/${project}/attachments/preview_attachments/${fileId}/bug_description_attachment`;
+}
+
+async function uploadAttachments({ api, project, id, items, cache, signal, progress, onStatus }) {
   for (const [index, item] of items.entries()) {
     signal.throwIfAborted();
-    const cacheKey = `attachment:${id}:${item.hash}`;
-    if (!cache.has(cacheKey)) {
+    const cacheKey = `attachment:${project}:${id}:${item.hash}`;
+    let upload = cache.get(cacheKey);
+    if (!upload) {
       progress(index + 1, items.length);
+      // Only the multipart filename is unique. The durable link keeps the user's filename.
+      upload = { filename: 'tapd-' + randomBytes(12).toString('hex') + extname(item.name) };
       const body = new FormData();
       body.append('workspace_id', project);
       body.append('entry_id', id);
       body.append('type', 'bug');
-      body.append('file', new Blob([item.bytes], { type: 'application/octet-stream' }), item.name);
+      body.append('file', new Blob([item.bytes], { type: 'application/octet-stream' }), upload.filename);
       try {
         const data = await api.call('files/upload_attachment', body, 'POST', signal);
-        const file = data?.Attachment;
-        if (!/^\d+$/.test(file?.id) || String(file.workspace_id) !== project || String(file.entry_id) !== id) {
-          throw new Error('TAPD 未返回当前缺陷的有效附件 ID。');
-        }
-        cache.set(cacheKey, file.id);
+        const file = attachmentRecord(data);
+        if (belongsToBug(file, project, id) && (!file.filename || file.filename === upload.filename)) upload.id = file.id;
       } catch (error) {
-        throw new Error(`附件「${item.name}」上传失败。${error.message}`);
+        if (/已(?:经)?(?:存在|上传)|重复上传|already exists|duplicate/i.test(error.message)) {
+          upload.id = await findLegacyCopy(api, project, id, item, signal).catch(() => undefined);
+        }
+        if (!upload.id) throw new Error(`附件「${item.name}」上传失败。${error.message}`);
       }
+      // A successful POST can omit the attachment ID or its owner fields. Keep
+      // the unique name across saves so a retry only repeats the lookup.
+      cache.set(cacheKey, upload);
     }
+    if (!upload.id) {
+      onStatus?.(item.key, '已受理，待确认');
+      let reason = '暂未查到当前缺陷下唯一匹配的附件 ID。';
+      try {
+        upload.id = await findAttachment(api, project, id, upload.filename, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        reason = '查询附件失败。' + error.message;
+      }
+      if (!upload.id) throw new Error(`TAPD 已受理附件「${item.name}」，${reason}请在当前页面重试，不会重复上传。`);
+    }
+    onStatus?.(item.key, '已上传');
     const filename = escapeAttachmentName(item.name);
-    item.path = `/${project}/attachments/preview_attachments/${cache.get(cacheKey)}/bug_description_attachment`;
+    item.path = attachmentPath(project, upload.id);
     item.link = `<a data-is-tapd-attachment="true" contenteditable="false" target="_blank" rel="noopener" ` +
       `data-can-preview="false" data-name="${filename}" data-size="${item.bytes.length}" href="${item.path}">${filename}</a>`;
   }
@@ -98,4 +192,4 @@ function insertAttachments(description, items) {
   return description.replace(pattern, marker => links.get(marker) || marker);
 }
 
-module.exports = { attachmentDownload, collectAttachments, draftDescription, uploadAttachments, insertAttachments };
+module.exports = { attachmentDownload, saveAttachment, saveName, collectAttachments, draftDescription, uploadAttachments, insertAttachments };

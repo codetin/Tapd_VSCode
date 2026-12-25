@@ -312,3 +312,32 @@ test('unchanged or empty edits leave the form retryable, including when an uploa
   assert.equal(page.updates.length, 0);
   assert.equal(page.refreshes, 0);
 });
+
+test('editing a comment retries pending attachment checks and saves the original link once', async () => {
+  const page = await editor('detail', [{ ...own, description: '<p>存盘</p><img src="/tfl/example.png">' }]);
+  const save = { ...editComment, values: {
+    description: '<p>存盘</p><a href="tapd-file:1">save-11.db</a><img src="/tfl/example.png">'
+  }, files: [{ key: 'tapd-file:1', name: 'save-11.db', bytes: Uint8Array.of(1, 2, 3).buffer }] };
+  const paths = [];
+  let filename;
+  page.api.call = async (path, body) => {
+    paths.push(path);
+    if (path === 'files/upload_attachment') {
+      filename = body.get('file').name;
+      return { Attachment: { id: '1133056587001000797' } };
+    }
+    assert.equal(body.filename, filename);
+    if (paths.length === 2) throw new Error('读取权限不足');
+    return [{ Attachment: { id: '1133056587001000797', entry_id: own.entry_id,
+      workspace_id: own.workspace_id, type: 'bug', filename } }];
+  };
+  assert.match((await page.send(save)).message, /已受理.*读取权限不足.*不会重复上传/);
+  assert.equal(page.updates.length, 0);
+  const result = await page.send(save);
+  assert.equal(result.mode, 'detail');
+  assert.deepEqual(paths, ['files/upload_attachment', 'attachments', 'attachments']);
+  assert.equal(page.updates.length, 1);
+  assert.equal(page.updates[0].id, own.id);
+  assert.match(result.comments[0].description, /1133056587001000797\/bug_description_attachment">save-11\.db<\/a><img src="\/tfl\/example.png">/);
+  assert.ok(!result.comments[0].description.includes(filename));
+});

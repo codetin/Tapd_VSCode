@@ -2,7 +2,7 @@
   "name": "tapd-bugs",
   "displayName": "TAPD 缺陷助手",
   "description": "在活动栏浏览 TAPD 项目和开放缺陷，复制 ID、新建、编辑、接受、转交和流转缺陷。",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "codetin",
   "icon": "media/icon.png",
   "license": "MIT",
